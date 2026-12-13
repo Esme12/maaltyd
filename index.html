@@ -38,7 +38,7 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}
 </style>
 </head>
 <body>
-<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 1: skandeer, soek, wysig, glutenstatus</div></header>
+<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 2: pryse en vergelyking</div></header>
 <main>
 
 <section id="v-skan">
@@ -56,6 +56,7 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}
 </section>
 
 <section id="v-pantry" class="hide"><div class="card"><h2>Gestoorde produkte</h2><div id="lys"></div></div>
+  <div class="card"><h2>Vergelyk per groep</h2><select id="grpSel"></select><div id="grpRes" style="margin-top:8px"></div></div>
   <div class="card"><h2>Snuisterykas</h2><div id="snuister"></div></div>
   <div class="card"><h2>Rugsteun</h2><p class="small">Jou data bly net op hierdie foon. Laai gereeld 'n rugsteun af.</p>
   <button class="alt full" id="btnUit">Laai rugsteun af</button></div></section>
@@ -87,14 +88,17 @@ const say=t=>{$("boodskap").textContent=t||""};
 /* ---------- Stoor (IndexedDB) ---------- */
 let _db;
 function db(){return _db||(_db=new Promise((ok,fail)=>{
-  const r=indexedDB.open("maaltyd",1);
-  r.onupgradeneeded=()=>r.result.createObjectStore("products",{keyPath:"id"});
+  const r=indexedDB.open("maaltyd",2);
+  r.onupgradeneeded=()=>{["products","prices"].forEach(n=>{if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n,{keyPath:"id"});});};
   r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);}));}
-async function tx(mode,fn){const d=await db();return new Promise((ok,fail)=>{
-  const t=d.transaction("products",mode),s=t.objectStore("products"),q=fn(s);
+async function tx(mode,fn,store="products"){const d=await db();return new Promise((ok,fail)=>{
+  const t=d.transaction(store,mode),s=t.objectStore(store),q=fn(s);
   t.oncomplete=()=>ok(q&&q.result);t.onerror=()=>fail(t.error);});}
 const getP=id=>tx("readonly",s=>s.get(id));
 const allP=()=>tx("readonly",s=>s.getAll());
+const allPr=()=>tx("readonly",s=>s.getAll(),"prices");
+const putPr=e=>tx("readwrite",s=>s.put(e),"prices");
+const delPr=id=>tx("readwrite",s=>s.delete(id),"prices");
 const delP=id=>tx("readwrite",s=>s.delete(id));
 const putP=p=>{p.updatedAt=new Date().toISOString();return tx("readwrite",s=>s.put(p));};
 
@@ -175,12 +179,13 @@ function kaart(p){
   <div class="row" style="margin-top:10px"><button data-act="wysig">Wysig</button>${p.source==="openfoodfacts"?'<button class="alt" data-act="verfris">Verfris</button>':""}<button class="alt" data-act="vee">Vee uit</button></div></div>`;
 }
 let huidig=null;
-async function wys(p){
-  huidig=p;$("resultaat").innerHTML=kaart(p);
+async function wys(p,oop){
+  huidig=p;$("resultaat").innerHTML=kaart(p)+'<div id="pryse"></div>';
   $("gov").onchange=async e=>{p.glutenOverride=e.target.value||null;await putP(p);wys(p);};
   document.querySelector("[data-act=wysig]").onclick=()=>wysigVorm(p);
   const vf=document.querySelector("[data-act=verfris]");if(vf)vf.onclick=()=>verfris(p);
   document.querySelector("[data-act=vee]").onclick=()=>veeUit(p);
+  try{await prysKaart(p,oop);}catch(e){$("pryse").innerHTML='<p class="small">Pryse kon nie laai nie: '+esc(e.message||e)+" Maak ander oortjies van hierdie program toe en herlaai.</p>";}
 }
 function wysigVorm(p){
   const eie=k=>p.source!=="manual"&&p.nutritionOverride&&p.nutritionOverride[k]!=null;
@@ -244,11 +249,11 @@ async function soek(raw){
   say("Soek in jou produkte…");
   let p=await getP(n.kode);
   if(p&&p.deleted){if(confirm("Hierdie produk is in die snuisterykas. Terugbring?")){p.deleted=false;delete p.deletedAt;await putP(p);say("Teruggebring.");wys(p);}else say("Produk is in die snuisterykas.");return;}
-  if(p){say("Gevind in jou eie produkte.");wys(p);return;}
+  if(p){say("Gevind in jou eie produkte.");wys(p,true);return;}
   say("Soek by Open Food Facts…");
   try{p=await soekOFF(n.kode);}catch(e){say("Kon nie Open Food Facts bereik nie ("+e.message+"). Kontroleer jou internet of voeg handmatig by.");noodpad(n.kode);return;}
   if(!p){say("Produk nie gevind nie. Voeg dit handmatig by.");noodpad(n.kode);return;}
-  await putP(p);say("Gevind en gestoor.");wys(p);
+  await putP(p);say("Gevind en gestoor.");wys(p,true);
 }
 function noodpad(kode){
   $("resultaat").innerHTML=`<div class="card"><p>Hierdie produk is nie in die databasis nie.</p><button class="full" id="gaan">Voeg handmatig by</button></div>`;
@@ -297,7 +302,91 @@ async function bewaar(){
     nutrition:{kcal:g("n-kcal"),protein:g("n-prot"),carbs:g("n-koolh"),fat:g("n-vet"),sugar:g("n-suiker"),salt:g("n-sout")===null?null:g("n-sout")/1000,fibre:g("n-vesel")},
     nutritionNote:"",nutritionOverride:{},ingredients:"",glutenStatus:$("n-gluten").value,glutenReason:"Jy het dit self ingestel.",
     glutenFreeClaim:false,glutenOverride:null,source:"manual",createdAt:new Date().toISOString()};
-  await putP(p);$("vorm").reset();nav("skan");say("Produk gestoor.");wys(p);
+  await putP(p);$("vorm").reset();nav("skan");say("Produk gestoor.");wys(p,true);
+}
+
+/* ---------- Prysboek ---------- */
+const WINKELS=[["checkers","Checkers"],["pnp","Pick n Pay"],["woolworths","Woolworths"],["spar","Spar"],["foodlovers","Foodlovers"]];
+const wNaam=id=>(WINKELS.find(w=>w[0]===id)||[0,id])[1];
+const FAK={g:1,kg:1000,ml:1,l:1000,stuk:1};
+const rand=c=>{c=Math.round(c);return "R "+String(Math.floor(c/100)).replace(/\B(?=(\d{3})+(?!\d))/g," ")+","+String(c%100).padStart(2,"0");};
+const eenh=e=>{const stuk=e.packUnit==="stuk",tot=(e.multi||1)*e.packSize*FAK[e.packUnit];return{kind:stuk?"stuk":"g",cents:e.priceCents/tot*(stuk?1:100)};};
+const eenhTxt=u=>u.kind==="stuk"?rand(u.cents)+" per stuk":rand(u.cents)+" per 100 g · "+rand(u.cents*10)+" per kg";
+const packTxt=e=>((e.multi||1)>1?e.multi+" × ":"")+String(e.packSize).replace(".",",")+" "+e.packUnit;
+const dae=e=>(Date.now()-new Date(e.date+"T12:00:00"))/864e5;
+const sentUit=t=>{const x=parseFloat(String(t).replace(/[Rr\s]/g,"").replace(",","."));return isFinite(x)&&x>0?Math.round(x*100):null;};
+const vandag=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const nuutste=a=>a.slice().sort((x,y)=>(y.date+(y.updatedAt||"")).localeCompare(x.date+(x.updatedAt||"")));
+function perWinkel(es){const m={};nuutste(es).forEach(e=>{const k=e.storeId+"|"+(e.branch||"")+"|"+(e.loyalty?"L":"R");if(!m[k])m[k]=e;});return Object.values(m);}
+function pryRye(rows){
+  const k2={g:[],stuk:[]};rows.forEach(r=>k2[r.u.kind].push(r));let h="";
+  for(const k of ["g","stuk"]){const l=k2[k].sort((a,b)=>a.u.cents-b.u.cents);if(!l.length)continue;
+    if(k2.g.length&&k2.stuk.length)h+=`<p class="small"><b>${k==="g"?"Per gewig":"Per stuk"}</b></p>`;
+    h+=l.map((r,i)=>`<div class="item"><div><b>${esc(wNaam(r.e.storeId))}</b>${r.e.branch?" · "+esc(r.e.branch):""}${r.p?`<div class="small">${esc(r.p.name)}</div>`:""}
+      <div class="small">${packTxt(r.e)} · ${r.e.date}${r.e.loyalty?" · lojaliteit":""}${r.e.onPromo?" · spesiaal":""}${dae(r.e)>30?" · <b>verouderd</b>":""}</div></div>
+      <div style="text-align:right"><b>${rand(r.e.priceCents)}</b><div class="small">${eenhTxt(r.u)}</div>${i===0&&l.length>1?'<span class="badge b-geen">Goedkoopste</span>':""}</div></div>`).join("");}
+  return h||'<p class="small">Nog geen pryse nie.</p>';
+}
+async function prysKaart(p,oop,bew){
+  const pr=await allPr(),eie=pr.filter(e=>e.productId===p.id),laaste=nuutste(pr)[0],vorige=nuutste(eie)[0];
+  const alle=await allP(),grp=(p.group||"").trim().toLowerCase();
+  let andere=[];
+  if(grp)andere=alle.filter(x=>!x.deleted&&(x.group||"").trim().toLowerCase()===grp).flatMap(x=>perWinkel(pr.filter(e=>e.productId===x.id)).map(e=>({p:x,e,u:eenh(e)})));
+  const rows=perWinkel(eie).map(e=>({p:null,e,u:eenh(e)}));
+  const gebruik=new Set(eie.map(e=>e.storeId)),ontbreek=WINKELS.filter(w=>!gebruik.has(w[0]));
+  const groepe=[...new Set(alle.map(x=>(x.group||"").trim()).filter(Boolean))];
+  const init=bew||vorige||{},wk=bew?bew.storeId:(laaste?laaste.storeId:"checkers"),b=bew||{};
+  $("pryse").innerHTML=`<div class="card"><h2>Pryse</h2>${pryRye(rows)}
+  ${ontbreek.length?`<p class="small">Nog geen prys by: ${ontbreek.map(w=>`<a href="https://www.google.com/search?q=${encodeURIComponent(p.name+" "+w[1])}" target="_blank" rel="noopener">${w[1]}</a>`).join(", ")} (soek op Google).</p>`:""}
+  <details id="pvorm" ${oop||bew?"open":""} style="margin-top:8px"><summary><b>${bew?"Wysig prys":"Voeg prys by"}</b></summary>
+  <label for="p-winkel">Winkel</label><select id="p-winkel">${WINKELS.map(w=>`<option value="${w[0]}" ${w[0]===wk?"selected":""}>${w[1]}</option>`).join("")}</select>
+  <div id="p-takbox" class="${wk==="spar"?"":"hide"}"><label for="p-tak">Tak (bv. Spar Kenilworth)</label><input id="p-tak" value="${esc(b.branch||"")}"></div>
+  <label for="p-prys">Prys</label><input id="p-prys" inputmode="decimal" placeholder="R 38,99" value="${bew?rand(bew.priceCents).slice(2):""}">
+  <div class="row"><div><label for="p-grootte">Pakgrootte</label><input id="p-grootte" inputmode="decimal" value="${init.packSize||""}"></div>
+  <div><label for="p-eenheid">Eenheid</label><select id="p-eenheid">${["g","kg","ml","l","stuk"].map(u=>`<option ${u===(init.packUnit||"g")?"selected":""}>${u}</option>`).join("")}</select></div></div>
+  <label for="p-multi">Aantal in die pak (bv. 6 vir 6 × 330 ml)</label><input id="p-multi" inputmode="numeric" value="${init.multi||1}">
+  <label><input type="checkbox" id="p-promo" style="width:auto;min-height:0" ${b.onPromo?"checked":""}> Spesiaal (promosie)</label>
+  <label><input type="checkbox" id="p-loy" style="width:auto;min-height:0" ${b.loyalty?"checked":""}> Lojaliteitsprys (bv. Xtra Savings, Smart Shopper)</label>
+  <label><input type="checkbox" id="p-koop" style="width:auto;min-height:0" ${b.bought?"checked":""}> Ek het dit gekoop</label>
+  <div id="p-kbox" class="${b.bought?"":"hide"}"><label for="p-aantal">Hoeveel pakke gekoop</label><input id="p-aantal" inputmode="numeric" value="${b.qty||1}"></div>
+  <label for="p-groep">Vergelykingsgroep (bv. Koringmeel)</label><input id="p-groep" list="p-groepe" value="${esc(p.group||"")}">
+  <datalist id="p-groepe">${groepe.map(g=>`<option value="${esc(g)}">`).join("")}</datalist>
+  <div class="row" style="margin-top:12px"><button id="p-bewaar">Stoor prys</button>${bew?'<button class="alt" id="p-kans">Kanselleer</button>':""}</div></details>
+  <h2 style="margin-top:14px">Prysgeskiedenis</h2>
+  ${eie.length?nuutste(eie).map(e=>`<div class="item"><div><b>${rand(e.priceCents)}</b> · ${esc(wNaam(e.storeId))}${e.branch?" · "+esc(e.branch):""}
+   <div class="small">${e.date} · ${packTxt(e)} · ${eenhTxt(eenh(e))}${e.loyalty?" · lojaliteit":""}${e.onPromo?" · spesiaal":""}${e.bought?" · gekoop × "+e.qty:" · net gesien"}</div></div>
+   <div><button class="alt" data-pw="${e.id}" style="min-height:36px;padding:4px 10px">Wysig</button> <button class="alt" data-pv="${e.id}" style="min-height:36px;padding:4px 10px">Vee uit</button></div></div>`).join(""):'<p class="small">Nog geen geskiedenis nie.</p>'}
+  </div>${andere.length?`<div class="card"><h2>Groep: ${esc(p.group)}</h2>${pryRye(andere)}</div>`:""}`;
+  $("p-winkel").onchange=e=>$("p-takbox").classList.toggle("hide",e.target.value!=="spar");
+  $("p-koop").onchange=e=>$("p-kbox").classList.toggle("hide",!e.target.checked);
+  if($("p-kans"))$("p-kans").onclick=()=>prysKaart(p,false);
+  document.querySelectorAll("[data-pw]").forEach(x=>x.onclick=()=>prysKaart(p,true,eie.find(e=>e.id===x.dataset.pw)));
+  document.querySelectorAll("[data-pv]").forEach(x=>x.onclick=async()=>{if(confirm("Vee hierdie prys uit?")){await delPr(x.dataset.pv);wys(p);}});
+  $("p-bewaar").onclick=async()=>{
+    const sent=sentUit($("p-prys").value);if(!sent){alert("Tik 'n geldige prys, bv. 38,99.");return;}
+    const gr=pn($("p-grootte").value);if(!gr||gr<=0){alert("Tik die pakgrootte soos op die etiket.");return;}
+    const multi=Math.round(pn($("p-multi").value)||0);if(multi<1){alert("Aantal in die pak moet 1 of meer wees.");return;}
+    const koop=$("p-koop").checked,qty=koop?Math.round(pn($("p-aantal").value)||0):0;
+    if(koop&&qty<1){alert("Tik hoeveel pakke jy gekoop het.");return;}
+    const sid=$("p-winkel").value;
+    const e={id:bew?bew.id:"PR"+Date.now()+Math.random().toString(36).slice(2,6),productId:p.id,storeId:sid,
+      branch:sid==="spar"?$("p-tak").value.trim():"",priceCents:sent,date:bew?bew.date:vandag(),packSize:gr,packUnit:$("p-eenheid").value,multi,
+      onPromo:$("p-promo").checked,loyalty:$("p-loy").checked,bought:koop,qty,updatedAt:new Date().toISOString()};
+    const u=eenh(e),vorig=nuutste(eie.filter(x=>x.id!==e.id&&eenh(x).kind===u.kind))[0];
+    if(vorig){const vu=eenh(vorig),r=u.cents/vu.cents,t=x=>x.kind==="stuk"?rand(x.cents)+" per stuk":rand(x.cents)+" per 100 g";
+      if((r>=2||r<=0.5)&&!confirm("Hierdie prys is baie anders as die vorige ("+t(u)+" teenoor "+t(vu)+"). Is dit reg?"))return;}
+    const g=$("p-groep").value.trim();if(g!==(p.group||"")){p.group=g||null;await putP(p);}
+    await putPr(e);say("Prys gestoor.");wys(p);
+  };
+  if(oop&&!bew)$("pvorm").scrollIntoView({block:"start",behavior:"smooth"});
+}
+function laaiGroepe(a){
+  const gs=[...new Set(a.filter(p=>!p.deleted).map(p=>(p.group||"").trim()).filter(Boolean))].sort((x,y)=>x.localeCompare(y,"af")),sel=$("grpSel");
+  sel.innerHTML='<option value="">'+(gs.length?"Kies 'n groep":"Nog geen groepe nie")+"</option>"+gs.map(g=>`<option>${esc(g)}</option>`).join("");
+  $("grpRes").innerHTML="";
+  sel.onchange=async()=>{const g=sel.value.toLowerCase();if(!g){$("grpRes").innerHTML="";return;}
+    const pr=await allPr();
+    $("grpRes").innerHTML=pryRye(a.filter(p=>!p.deleted&&(p.group||"").trim().toLowerCase()===g).flatMap(p=>perWinkel(pr.filter(e=>e.productId===p.id)).map(e=>({p,e,u:eenh(e)}))));};
 }
 
 /* ---------- Produklys en rugsteun ---------- */
@@ -306,6 +395,7 @@ async function laaiLys(){
   $("lys").innerHTML=l.length?l.map(p=>`<div class="item"><div><b>${esc(p.name)}</b><div class="small">${esc(p.brand)}</div></div>
     <div><span class="badge b-${effStatus(p)}">${STATUS[effStatus(p)]}</span> <button class="alt" data-open="${esc(p.id)}" style="min-height:36px;padding:4px 10px">Wys</button></div></div>`).join("")
     :`<p class="small">Nog geen produkte nie. Skandeer jou eerste een.</p>`;
+  laaiGroepe(a);
   $("snuister").innerHTML=sn.length?sn.map(p=>`<div class="item"><div><b>${esc(p.name)}</b></div>
     <div><button class="alt" data-terug="${esc(p.id)}" style="min-height:36px;padding:4px 10px">Terugbring</button> <button class="alt" data-weg="${esc(p.id)}" style="min-height:36px;padding:4px 10px">Vee permanent uit</button></div></div>`).join("")
     :`<p class="small">Die snuisterykas is leeg.</p>`;
@@ -314,7 +404,7 @@ async function laaiLys(){
   document.querySelectorAll("[data-weg]").forEach(b=>b.onclick=async()=>{if(confirm("Vee permanent uit? Dit kan nie ongedaan gemaak word nie."))await delP(b.dataset.weg),laaiLys();});
 }
 async function uitvoer(){
-  const data={schemaVersion:1,exportedAt:new Date().toISOString(),products:await allP()};
+  const data={schemaVersion:2,exportedAt:new Date().toISOString(),products:await allP(),prices:await allPr()};
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:"application/json"}));
   a.download="maaltyd-rugsteun-"+new Date().toISOString().slice(0,10)+".json";a.click();
