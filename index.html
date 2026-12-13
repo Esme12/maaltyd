@@ -1,1 +1,269 @@
-Maaltydbeplanner toets
+<!DOCTYPE html>
+<html lang="af">
+<head>
+<meta charset="utf-8">
+<title>Maaltydbeplanner</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2f4a3a">
+<style>
+:root{--bg:#f3f1ea;--card:#fffdf8;--ink:#1f2a24;--mute:#66706a;--line:#d9d5c8;--main:#2f4a3a;--onmain:#fff;
+--red:#b3261e;--redbg:#fbe3e0;--org:#9a5b00;--orgbg:#fdebc8;--grn:#2e6b3a;--grnbg:#dcefdc;--yel:#7a6a00;--yelbg:#f6efb8}
+@media(prefers-color-scheme:dark){:root{--bg:#161a17;--card:#202622;--ink:#ecebe4;--mute:#9aa59e;--line:#34403a;--main:#7fb08f;--onmain:#10170f;
+--red:#ffb4ab;--redbg:#4a1d19;--org:#ffd08a;--orgbg:#4a3410;--grn:#a6d9ae;--grnbg:#1d3a24;--yel:#efe38a;--yelbg:#3d3810}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Georgia,'Times New Roman',serif;padding-bottom:80px}
+h1{font-size:1.5rem;margin:0}h2{font-size:1.15rem;margin:0 0 .5rem}
+header{background:var(--main);color:var(--onmain);padding:14px 16px}
+main{max-width:560px;margin:0 auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--main);color:var(--onmain);border:0;border-radius:8px;padding:12px 14px;min-height:48px;cursor:pointer}
+button.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.full{width:100%}
+input,select{width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:48px}
+label{display:block;font-size:.9rem;color:var(--mute);margin:8px 0 2px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.badge{display:inline-block;padding:4px 10px;border-radius:99px;font-weight:bold;font-size:.9rem}
+.b-bevat{background:var(--redbg);color:var(--red)}.b-spore{background:var(--orgbg);color:var(--org)}
+.b-geen{background:var(--grnbg);color:var(--grn)}.b-onbekend{background:var(--yelbg);color:var(--yel)}
+table{width:100%;border-collapse:collapse}td{padding:6px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right}
+.miss{color:var(--mute);font-style:italic}
+.small{font-size:.85rem;color:var(--mute)}
+video{width:100%;border-radius:8px;background:#000}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line)}
+nav button{flex:1;border-radius:0;background:transparent;color:var(--ink);border-bottom:3px solid transparent}
+nav button.on{border-bottom-color:var(--main);font-weight:bold}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.hide{display:none}
+</style>
+</head>
+<body>
+<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 1: skandeer, soek, glutenstatus</div></header>
+<main>
+
+<section id="v-skan">
+  <div class="card">
+    <button class="full" id="btnKamera">Skandeer barcode</button>
+    <div id="kamera" class="hide" style="margin-top:10px">
+      <video id="vid" playsinline muted></video><div id="reader"></div>
+      <button class="alt full" id="btnStop" style="margin-top:8px">Stop kamera</button>
+    </div>
+    <label for="kode">Of tik die barcode in</label>
+    <div class="row"><input id="kode" inputmode="numeric" placeholder="bv. 6001234567890" autocomplete="off"><button id="btnSoek" style="flex:0 0 auto">Soek</button></div>
+    <div id="boodskap" class="small" role="status" style="margin-top:8px"></div>
+  </div>
+  <div id="resultaat"></div>
+</section>
+
+<section id="v-pantry" class="hide"><div class="card"><h2>Gestoorde produkte</h2><div id="lys"></div></div>
+  <div class="card"><h2>Rugsteun</h2><p class="small">Jou data bly net op hierdie foon. Laai gereeld 'n rugsteun af.</p>
+  <button class="alt full" id="btnUit">Laai rugsteun af</button></div></section>
+
+<section id="v-nuut" class="hide"><div class="card"><h2>Voeg produk handmatig by</h2>
+  <p class="small">Net die naam is nodig. Die res kan jy later aanvul.</p>
+  <form id="vorm" onsubmit="return false">
+  <label for="n-naam">Naam *</label><input id="n-naam">
+  <label for="n-handel">Handelsnaam</label><input id="n-handel">
+  <label for="n-kode">Barcode (opsioneel)</label><input id="n-kode" inputmode="numeric">
+  <div class="row"><div><label for="n-kcal">Kalorieë (kcal)</label><input id="n-kcal" inputmode="decimal"></div><div><label for="n-prot">Proteïen (g)</label><input id="n-prot" inputmode="decimal"></div></div>
+  <div class="row"><div><label for="n-koolh">Koolhidrate (g)</label><input id="n-koolh" inputmode="decimal"></div><div><label for="n-vet">Vet (g)</label><input id="n-vet" inputmode="decimal"></div></div>
+  <div class="row"><div><label for="n-suiker">Suiker (g)</label><input id="n-suiker" inputmode="decimal"></div><div><label for="n-sout">Sout (g)</label><input id="n-sout" inputmode="decimal"></div></div>
+  <label for="n-vesel">Vesel (g)</label><input id="n-vesel" inputmode="decimal">
+  <p class="small">Voeding per 100 g.</p>
+  <label for="n-gluten">Gluten</label>
+  <select id="n-gluten"><option value="onbekend">Onbekend</option><option value="bevat">Bevat gluten</option><option value="spore">Kan spore bevat</option><option value="geen">Geen gluten gevind</option></select>
+  <button class="full" id="btnBewaar" style="margin-top:12px">Stoor produk</button></form></div></section>
+</main>
+<nav><button class="on" data-v="skan">Skandeer</button><button data-v="pantry">Produkte</button><button data-v="nuut">Handmatig</button></nav>
+
+<script>
+"use strict";
+/* ---------- Gereedskap ---------- */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const say=t=>{$("boodskap").textContent=t||""};
+
+/* ---------- Stoor (IndexedDB) ---------- */
+let _db;
+function db(){return _db||(_db=new Promise((ok,fail)=>{
+  const r=indexedDB.open("maaltyd",1);
+  r.onupgradeneeded=()=>r.result.createObjectStore("products",{keyPath:"id"});
+  r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);}));}
+async function tx(mode,fn){const d=await db();return new Promise((ok,fail)=>{
+  const t=d.transaction("products",mode),s=t.objectStore("products"),q=fn(s);
+  t.oncomplete=()=>ok(q&&q.result);t.onerror=()=>fail(t.error);});}
+const getP=id=>tx("readonly",s=>s.get(id));
+const allP=()=>tx("readonly",s=>s.getAll());
+const putP=p=>{p.updatedAt=new Date().toISOString();return tx("readwrite",s=>s.put(p));};
+
+/* ---------- Barcode ---------- */
+function normaliseer(raw){
+  const d=String(raw).replace(/\D/g,"");
+  if(![8,12,13].includes(d.length))return{fout:"'n Barcode het 8, 12 of 13 syfers."};
+  const reg=d.split("").map(Number),kontr=reg.pop();
+  let som=0;reg.reverse().forEach((n,i)=>som+=n*(i%2===0?3:1));
+  if((10-som%10)%10!==kontr)return{fout:"Die kontrolesyfer klop nie. Kyk vir 'n tikfout."};
+  return{kode:d.length===12?"0"+d:d};
+}
+
+/* ---------- Gluten ---------- */
+const STATUS={bevat:"Bevat gluten",spore:"Kan spore bevat",geen:"Geen gluten gevind",onbekend:"Onbekend"};
+const GLUTEN=/\b(koring\w*|wheat\w*|rog|rye|gars\w*|barley|spelt|spelled|kamut|triticale|mout\w*|malt\w*|semolina|koeskoes|couscous|gluten|farina|durum|bulgur|seitan|meel van koring)\b/i;
+const HAWER=/\b(hawer\w*|oats?)\b/i;
+const SKUIL=/\b(sojasous|soy sauce|worsvulsel|brouersgis|brewer'?s yeast|stroop|soya sauce)\b/i;
+function glutenAfleiding(o){
+  const ing=(o.ingredients_text||"").replace(/gluten[\s-]*(free|vry)|glutenvry|sonder gluten|no gluten|koringvry|wheat[\s-]*free/gi," ");
+  const allerg=o.allergens_tags||[],spore=o.traces_tags||[],lab=o.labels_tags||[];
+  const claim=lab.some(l=>/no-gluten|gluten-free/.test(l));
+  let st,rede;
+  if(allerg.some(a=>/gluten|wheat|rye|barley|spelt|kamut/.test(a))){st="bevat";rede="Allergeenlys noem gluten of 'n graan met gluten.";}
+  else if(GLUTEN.test(ing)){st="bevat";rede="Bestanddele noem '"+ing.match(GLUTEN)[0]+"'.";}
+  else if(spore.some(a=>/gluten|wheat|rye|barley|spelt/.test(a))){st="spore";rede="Etiket sê dit kan spore bevat.";}
+  else if(HAWER.test(ing)&&!claim){st="spore";rede="Bevat hawer, wat dikwels met gluten besmet is.";}
+  else if(SKUIL.test(ing)){st="spore";rede="'"+ing.match(SKUIL)[0]+"' kan verskuilde koring bevat.";}
+  else if(ing.trim().length>10){st="geen";rede="Geen gluten in die bestanddele gevind nie."+(claim?" Verpakking maak 'n glutenvry-aanspraak.":"");}
+  else{st="onbekend";rede="Bestanddele ontbreek in die databasis.";}
+  return{status:st,rede,claim};
+}
+
+/* ---------- Open Food Facts ---------- */
+const num=v=>(v===undefined||v===null||v===""||isNaN(+v))?null:+(+v).toFixed(2);
+async function soekOFF(kode){
+  const f="product_name,brands,quantity,nutriments,allergens_tags,traces_tags,ingredients_text,labels_tags";
+  const r=await fetch("https://world.openfoodfacts.org/api/v2/product/"+kode+".json?fields="+f);
+  if(!r.ok)throw new Error("Netwerkfout "+r.status);
+  const j=await r.json();
+  if(j.status!==1||!j.product)return null;
+  const o=j.product,n=o.nutriments||{},g=glutenAfleiding(o);
+  let sout=num(n.salt_100g),soutNota="";
+  if(sout===null&&num(n.sodium_100g)!==null){sout=num(n.sodium_100g*2.5);soutNota="Sout is uit natrium afgelei (natrium × 2,5).";}
+  return{id:kode,barcode:kode,name:o.product_name||"(Geen naam)",brand:o.brands||"",packLabel:o.quantity||"",
+    nutrition:{kcal:num(n["energy-kcal_100g"]),protein:num(n.proteins_100g),carbs:num(n.carbohydrates_100g),
+      fat:num(n.fat_100g),sugar:num(n.sugars_100g),salt:sout,fibre:num(n.fiber_100g)},
+    nutritionNote:soutNota,nutritionOverride:{},
+    ingredients:o.ingredients_text||"",glutenStatus:g.status,glutenReason:g.rede,glutenFreeClaim:g.claim,glutenOverride:null,
+    source:"openfoodfacts",createdAt:new Date().toISOString()};
+}
+
+/* ---------- Vertoon ---------- */
+const VELDE=[["kcal","Kalorieë","kcal"],["protein","Proteïen","g"],["carbs","Koolhidrate","g"],["fat","Vet","g"],["sugar","Suiker","g"],["salt","Sout","g"],["fibre","Vesel","g"]];
+const effStatus=p=>p.glutenOverride||p.glutenStatus;
+function kaart(p){
+  const st=effStatus(p),ov=p.glutenOverride?" (jou regstelling)":"";
+  const rye=VELDE.map(([k,l,u])=>{
+    const w=p.nutritionOverride&&p.nutritionOverride[k]!=null?p.nutritionOverride[k]:p.nutrition[k];
+    return `<tr><td>${l}</td><td>${w==null?`<span class="miss">ontbreek</span> <button class="alt" data-vul="${k}" style="min-height:36px;padding:4px 10px">vul in</button>`:esc(String(w).replace(".",","))+" "+u}</td></tr>`;}).join("");
+  return `<div class="card"><h2>${esc(p.name)}</h2>
+  <div class="small">${esc(p.brand)} ${esc(p.packLabel)} · ${esc(p.barcode||p.id)}</div>
+  <p><span class="badge b-${st}">${STATUS[st]}${ov}</span></p>
+  <div class="small">${esc(p.glutenReason||"")}</div>
+  <p class="small"><b>Kontroleer altyd die etiket.</b> Hierdie status is 'n hulpmiddel en nie 'n waarborg nie.</p>
+  <label for="gov">Stel gluten self reg</label>
+  <select id="gov"><option value="">Gebruik die program se besluit</option>${Object.entries(STATUS).map(([k,v])=>`<option value="${k}" ${p.glutenOverride===k?"selected":""}>${v}</option>`).join("")}</select>
+  <h2 style="margin-top:14px">Voeding per 100 g</h2><table>${rye}</table>
+  ${p.nutritionNote?`<p class="small">${esc(p.nutritionNote)}</p>`:""}
+  ${p.ingredients?`<details><summary>Bestanddele</summary><p class="small">${esc(p.ingredients)}</p></details>`:""}
+  <p class="small">Bron: ${p.source==="manual"?"handmatig":"Open Food Facts"}</p></div>`;
+}
+let huidig=null;
+async function wys(p){
+  huidig=p;$("resultaat").innerHTML=kaart(p);
+  $("gov").onchange=async e=>{p.glutenOverride=e.target.value||null;await putP(p);wys(p);};
+  document.querySelectorAll("[data-vul]").forEach(b=>b.onclick=async()=>{
+    const k=b.dataset.vul,w=prompt("Waarde per 100 g:");if(w===null)return;
+    const v=num(String(w).replace(",","."));if(v===null){alert("Tik 'n getal.");return;}
+    p.nutritionOverride=p.nutritionOverride||{};p.nutritionOverride[k]=v;await putP(p);wys(p);});
+}
+
+/* ---------- Soek-vloei: eie data, dan OFF, dan noodpad ---------- */
+async function soek(raw){
+  const n=normaliseer(raw);
+  if(n.fout){say(n.fout);return;}
+  say("Soek in jou produkte…");
+  let p=await getP(n.kode);
+  if(p){say("Gevind in jou eie produkte.");wys(p);return;}
+  say("Soek by Open Food Facts…");
+  try{p=await soekOFF(n.kode);}catch(e){say("Kon nie Open Food Facts bereik nie ("+e.message+"). Kontroleer jou internet of voeg handmatig by.");noodpad(n.kode);return;}
+  if(!p){say("Produk nie gevind nie. Voeg dit handmatig by.");noodpad(n.kode);return;}
+  await putP(p);say("Gevind en gestoor.");wys(p);
+}
+function noodpad(kode){
+  $("resultaat").innerHTML=`<div class="card"><p>Hierdie produk is nie in die databasis nie.</p><button class="full" id="gaan">Voeg handmatig by</button></div>`;
+  $("gaan").onclick=()=>{$("n-kode").value=kode||"";nav("nuut");};
+}
+
+/* ---------- Kamera ---------- */
+let stroom=null,lus=null,h5=null;
+async function begin(){
+  $("kamera").classList.remove("hide");say("Rig die kamera op die barcode.");
+  const gedoen=k=>{stop();$("kode").value=k;soek(k);};
+  try{
+    if("BarcodeDetector" in window){
+      const det=new BarcodeDetector({formats:["ean_13","ean_8","upc_a"]});
+      stroom=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+      const v=$("vid");v.srcObject=stroom;await v.play();
+      lus=setInterval(async()=>{try{const r=await det.detect(v);if(r.length)gedoen(r[0].rawValue);}catch(e){}},300);
+    }else{
+      await new Promise((ok,fail)=>{const s=document.createElement("script");
+        s.src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js";s.onload=ok;s.onerror=fail;document.head.appendChild(s);});
+      $("vid").classList.add("hide");
+      h5=new Html5Qrcode("reader");
+      await h5.start({facingMode:"environment"},{fps:10},t=>gedoen(t));
+    }
+  }catch(e){stop();say("Kamera het nie begin nie. Gee toestemming of tik die nommer in. ("+(e.name||e)+")");}
+}
+function stop(){
+  clearInterval(lus);lus=null;
+  if(stroom){stroom.getTracks().forEach(t=>t.stop());stroom=null;}
+  if(h5){h5.stop().catch(()=>{});h5=null;}
+  $("kamera").classList.add("hide");
+}
+
+/* ---------- Handmatige produk ---------- */
+async function bewaar(){
+  const naam=$("n-naam").value.trim();
+  if(!naam){alert("Die naam is verpligtend.");return;}
+  let id,barcode=null;
+  const kd=$("n-kode").value.trim();
+  if(kd){const n=normaliseer(kd);if(n.fout){alert(n.fout);return;}barcode=n.kode;id=n.kode;}
+  else{const lokaal=(await allP()).filter(p=>p.id.startsWith("LOCAL-")).length+1;id="LOCAL-"+String(lokaal).padStart(4,"0");}
+  const g=k=>num($(k).value.replace(",","."));
+  const p={id,barcode,internalCode:barcode?null:id,name:naam,brand:$("n-handel").value.trim(),packLabel:"",
+    nutrition:{kcal:g("n-kcal"),protein:g("n-prot"),carbs:g("n-koolh"),fat:g("n-vet"),sugar:g("n-suiker"),salt:g("n-sout"),fibre:g("n-vesel")},
+    nutritionNote:"",nutritionOverride:{},ingredients:"",glutenStatus:$("n-gluten").value,glutenReason:"Jy het dit self ingestel.",
+    glutenFreeClaim:false,glutenOverride:null,source:"manual",createdAt:new Date().toISOString()};
+  await putP(p);$("vorm").reset();nav("skan");say("Produk gestoor.");wys(p);
+}
+
+/* ---------- Produklys en rugsteun ---------- */
+async function laaiLys(){
+  const l=(await allP()).sort((a,b)=>a.name.localeCompare(b.name,"af"));
+  $("lys").innerHTML=l.length?l.map(p=>`<div class="item"><div><b>${esc(p.name)}</b><div class="small">${esc(p.brand)}</div></div>
+    <div><span class="badge b-${effStatus(p)}">${STATUS[effStatus(p)]}</span> <button class="alt" data-open="${esc(p.id)}" style="min-height:36px;padding:4px 10px">Wys</button></div></div>`).join("")
+    :`<p class="small">Nog geen produkte nie. Skandeer jou eerste een.</p>`;
+  document.querySelectorAll("[data-open]").forEach(b=>b.onclick=async()=>{nav("skan");wys(await getP(b.dataset.open));});
+}
+async function uitvoer(){
+  const data={schemaVersion:1,exportedAt:new Date().toISOString(),products:await allP()};
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:"application/json"}));
+  a.download="maaltyd-rugsteun-"+new Date().toISOString().slice(0,10)+".json";a.click();
+}
+
+/* ---------- Navigasie ---------- */
+function nav(v){
+  if(v!=="skan")stop();
+  ["skan","pantry","nuut"].forEach(x=>$("v-"+x).classList.toggle("hide",x!==v));
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
+  if(v==="pantry")laaiLys();
+}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>nav(b.dataset.v));
+$("btnKamera").onclick=begin;$("btnStop").onclick=stop;
+$("btnSoek").onclick=()=>soek($("kode").value);
+$("kode").addEventListener("keydown",e=>{if(e.key==="Enter")soek($("kode").value);});
+$("btnBewaar").onclick=bewaar;$("btnUit").onclick=uitvoer;
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+</script>
+</body>
+</html>
+
