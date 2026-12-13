@@ -38,7 +38,7 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}
 </style>
 </head>
 <body>
-<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 1: skandeer, soek, glutenstatus</div></header>
+<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 1: skandeer, soek, wysig, glutenstatus</div></header>
 <main>
 
 <section id="v-skan">
@@ -56,6 +56,7 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}
 </section>
 
 <section id="v-pantry" class="hide"><div class="card"><h2>Gestoorde produkte</h2><div id="lys"></div></div>
+  <div class="card"><h2>Snuisterykas</h2><div id="snuister"></div></div>
   <div class="card"><h2>Rugsteun</h2><p class="small">Jou data bly net op hierdie foon. Laai gereeld 'n rugsteun af.</p>
   <button class="alt full" id="btnUit">Laai rugsteun af</button></div></section>
 
@@ -67,7 +68,7 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}
   <label for="n-kode">Barcode (opsioneel)</label><input id="n-kode" inputmode="numeric">
   <div class="row"><div><label for="n-kcal">Kalorieë (kcal)</label><input id="n-kcal" inputmode="decimal"></div><div><label for="n-prot">Proteïen (g)</label><input id="n-prot" inputmode="decimal"></div></div>
   <div class="row"><div><label for="n-koolh">Koolhidrate (g)</label><input id="n-koolh" inputmode="decimal"></div><div><label for="n-vet">Vet (g)</label><input id="n-vet" inputmode="decimal"></div></div>
-  <div class="row"><div><label for="n-suiker">Suiker (g)</label><input id="n-suiker" inputmode="decimal"></div><div><label for="n-sout">Sout (g)</label><input id="n-sout" inputmode="decimal"></div></div>
+  <div class="row"><div><label for="n-suiker">Suiker (g)</label><input id="n-suiker" inputmode="decimal"></div><div><label for="n-sout">Sout (mg)</label><input id="n-sout" inputmode="decimal"></div></div>
   <label for="n-vesel">Vesel (g)</label><input id="n-vesel" inputmode="decimal">
   <p class="small">Voeding per 100 g.</p>
   <label for="n-gluten">Gluten</label>
@@ -94,6 +95,7 @@ async function tx(mode,fn){const d=await db();return new Promise((ok,fail)=>{
   t.oncomplete=()=>ok(q&&q.result);t.onerror=()=>fail(t.error);});}
 const getP=id=>tx("readonly",s=>s.get(id));
 const allP=()=>tx("readonly",s=>s.getAll());
+const delP=id=>tx("readwrite",s=>s.delete(id));
 const putP=p=>{p.updatedAt=new Date().toISOString();return tx("readwrite",s=>s.put(p));};
 
 /* ---------- Barcode ---------- */
@@ -146,13 +148,18 @@ async function soekOFF(kode){
 }
 
 /* ---------- Vertoon ---------- */
-const VELDE=[["kcal","Kalorieë","kcal"],["protein","Proteïen","g"],["carbs","Koolhidrate","g"],["fat","Vet","g"],["sugar","Suiker","g"],["salt","Sout","g"],["fibre","Vesel","g"]];
+const VELDE=[["kcal","Kalorieë","kcal"],["protein","Proteïen","g"],["carbs","Koolhidrate","g"],["fat","Vet","g"],["sugar","Suiker","g"],["salt","Sout","mg"],["fibre","Vesel","g"]];
 const effStatus=p=>p.glutenOverride||p.glutenStatus;
+const fak=k=>k==="salt"?1000:1;
+const effV=(p,k)=>p.nutritionOverride&&p.nutritionOverride[k]!=null?p.nutritionOverride[k]:p.nutrition[k];
+const sd=(v,k)=>String(+(v*fak(k)).toFixed(k==="salt"?0:2)).replace(".",",");
+const pn=t=>num(String(t).replace(",","."));
 function kaart(p){
   const st=effStatus(p),ov=p.glutenOverride?" (jou regstelling)":"";
+  let mis=false;
   const rye=VELDE.map(([k,l,u])=>{
-    const w=p.nutritionOverride&&p.nutritionOverride[k]!=null?p.nutritionOverride[k]:p.nutrition[k];
-    return `<tr><td>${l}</td><td>${w==null?`<span class="miss">ontbreek</span> <button class="alt" data-vul="${k}" style="min-height:36px;padding:4px 10px">vul in</button>`:esc(String(w).replace(".",","))+" "+u}</td></tr>`;}).join("");
+    const w=effV(p,k),eie=p.nutritionOverride&&p.nutritionOverride[k]!=null;if(w==null)mis=true;
+    return `<tr><td>${l}${eie?' <span title="Jou eie waarde">✎</span>':""}</td><td>${w==null?'<span class="miss">ontbreek</span>':sd(w,k)+" "+u}</td></tr>`;}).join("");
   return `<div class="card"><h2>${esc(p.name)}</h2>
   <div class="small">${esc(p.brand)} ${esc(p.packLabel)} · ${esc(p.barcode||p.id)}</div>
   <p><span class="badge b-${st}">${STATUS[st]}${ov}</span></p>
@@ -161,18 +168,73 @@ function kaart(p){
   <label for="gov">Stel gluten self reg</label>
   <select id="gov"><option value="">Gebruik die program se besluit</option>${Object.entries(STATUS).map(([k,v])=>`<option value="${k}" ${p.glutenOverride===k?"selected":""}>${v}</option>`).join("")}</select>
   <h2 style="margin-top:14px">Voeding per 100 g</h2><table>${rye}</table>
+  <p class="small">✎ = jou eie waarde.${mis?" Tik Wysig om ontbrekende waardes in te vul.":""}</p>
   ${p.nutritionNote?`<p class="small">${esc(p.nutritionNote)}</p>`:""}
   ${p.ingredients?`<details><summary>Bestanddele</summary><p class="small">${esc(p.ingredients)}</p></details>`:""}
-  <p class="small">Bron: ${p.source==="manual"?"handmatig":"Open Food Facts"}</p></div>`;
+  <p class="small">Bron: ${p.source==="manual"?"handmatig":"Open Food Facts"}</p>
+  <div class="row" style="margin-top:10px"><button data-act="wysig">Wysig</button>${p.source==="openfoodfacts"?'<button class="alt" data-act="verfris">Verfris</button>':""}<button class="alt" data-act="vee">Vee uit</button></div></div>`;
 }
 let huidig=null;
 async function wys(p){
   huidig=p;$("resultaat").innerHTML=kaart(p);
   $("gov").onchange=async e=>{p.glutenOverride=e.target.value||null;await putP(p);wys(p);};
-  document.querySelectorAll("[data-vul]").forEach(b=>b.onclick=async()=>{
-    const k=b.dataset.vul,w=prompt("Waarde per 100 g:");if(w===null)return;
-    const v=num(String(w).replace(",","."));if(v===null){alert("Tik 'n getal.");return;}
-    p.nutritionOverride=p.nutritionOverride||{};p.nutritionOverride[k]=v;await putP(p);wys(p);});
+  document.querySelector("[data-act=wysig]").onclick=()=>wysigVorm(p);
+  const vf=document.querySelector("[data-act=verfris]");if(vf)vf.onclick=()=>verfris(p);
+  document.querySelector("[data-act=vee]").onclick=()=>veeUit(p);
+}
+function wysigVorm(p){
+  const eie=k=>p.source!=="manual"&&p.nutritionOverride&&p.nutritionOverride[k]!=null;
+  const velde=VELDE.map(([k,l,u])=>{const v=effV(p,k);
+    return `<label for="w-${k}">${l} (${u})${eie(k)?` ✎ <button type="button" class="alt" data-herstel="${k}" style="min-height:32px;padding:2px 8px">Herstel</button>`:""}</label>
+    <input id="w-${k}" data-k="${k}" inputmode="decimal" value="${v==null?"":sd(v,k)}">`;}).join("");
+  $("resultaat").innerHTML=`<div class="card"><h2>Wysig produk</h2>
+  <label for="w-naam">Naam</label><input id="w-naam" value="${esc(p.name)}">
+  <label for="w-handel">Handelsnaam</label><input id="w-handel" value="${esc(p.brand)}">
+  <h2 style="margin-top:14px">Voeding per 100 g</h2>${velde}
+  <h2 style="margin-top:14px">Omskakelaar</h2>
+  <label><input type="checkbox" id="w-porsie" style="width:auto;min-height:0"> Waardes is per porsie</label>
+  <div id="w-pbox" class="hide"><label for="w-pg">Porsiegrootte (g)</label><input id="w-pg" inputmode="decimal">
+  <p class="small">Tik die waardes soos op die etiket. Leë velde bly onveranderd.</p></div>
+  <label><input type="checkbox" id="w-nat" style="width:auto;min-height:0"> Sout is as natrium (mg) ingetik</label>
+  <p class="small">Natrium word na sout omgereken (natrium × 2,5).</p>
+  <div class="row" style="margin-top:12px"><button id="w-bewaar">Stoor</button><button class="alt" id="w-kanselleer">Kanselleer</button></div></div>`;
+  document.querySelectorAll("[data-herstel]").forEach(b=>b.onclick=async()=>{delete p.nutritionOverride[b.dataset.herstel];await putP(p);wysigVorm(p);});
+  $("w-porsie").onchange=e=>{if(e.target.checked){$("w-pbox").classList.remove("hide");document.querySelectorAll("[data-k]").forEach(i=>i.value="");}else wysigVorm(p);};
+  $("w-nat").onchange=()=>{$("w-salt").value="";};
+  $("w-kanselleer").onclick=()=>wys(p);
+  $("w-bewaar").onclick=async()=>{
+    const porsie=$("w-porsie").checked,nat=$("w-nat").checked;let f=1;
+    if(porsie){const pg=pn($("w-pg").value);if(!pg||pg<=0){alert("Tik die porsiegrootte in gram.");return;}f=100/pg;}
+    const nuut={};
+    for(const i of document.querySelectorAll("[data-k]")){
+      const k=i.dataset.k,t=i.value.trim();if(t==="")continue;
+      const cur=effV(p,k);
+      if(!porsie&&!(k==="salt"&&nat)&&cur!=null&&t.replace(".",",")===sd(cur,k))continue;
+      const v=pn(t);
+      if(v===null||v<0){alert("Kontroleer "+VELDE.find(x=>x[0]===k)[1]+": tik 'n getal, nie negatief nie.");return;}
+      nuut[k]=+(((k==="salt"?(nat?v*2.5:v)/1000:v))*f).toFixed(4);
+    }
+    const nm=$("w-naam").value.trim(),hd=$("w-handel").value.trim();
+    if(nm&&nm!==p.name){p.name=nm;p.nameEdited=true;}
+    if(hd!==p.brand){p.brand=hd;p.brandEdited=true;}
+    for(const k in nuut){if(p.source==="manual")p.nutrition[k]=nuut[k];else{p.nutritionOverride=p.nutritionOverride||{};p.nutritionOverride[k]=nuut[k];}}
+    await putP(p);say("Gestoor.");wys(p);
+  };
+}
+async function verfris(p){
+  say("Verfris vanaf Open Food Facts…");
+  try{const n=await soekOFF(p.barcode);
+    if(!n){say("Produk nie meer by Open Food Facts gevind nie.");return;}
+    p.nutrition=n.nutrition;p.nutritionNote=n.nutritionNote;p.ingredients=n.ingredients;p.packLabel=n.packLabel;
+    p.glutenStatus=n.glutenStatus;p.glutenReason=n.glutenReason;p.glutenFreeClaim=n.glutenFreeClaim;
+    if(!p.nameEdited)p.name=n.name;if(!p.brandEdited)p.brand=n.brand;
+    await putP(p);say("Verfris. Jou eie waardes (✎) is nie verander nie.");wys(p);
+  }catch(e){say("Kon nie verfris nie: "+e.message);}
+}
+async function veeUit(p){
+  if(!confirm("Skuif '"+p.name+"' na die snuisterykas?"))return;
+  p.deleted=true;p.deletedAt=new Date().toISOString();await putP(p);
+  huidig=null;$("resultaat").innerHTML="";say("Skuif na die snuisterykas.");
 }
 
 /* ---------- Soek-vloei: eie data, dan OFF, dan noodpad ---------- */
@@ -181,6 +243,7 @@ async function soek(raw){
   if(n.fout){say(n.fout);return;}
   say("Soek in jou produkte…");
   let p=await getP(n.kode);
+  if(p&&p.deleted){if(confirm("Hierdie produk is in die snuisterykas. Terugbring?")){p.deleted=false;delete p.deletedAt;await putP(p);say("Teruggebring.");wys(p);}else say("Produk is in die snuisterykas.");return;}
   if(p){say("Gevind in jou eie produkte.");wys(p);return;}
   say("Soek by Open Food Facts…");
   try{p=await soekOFF(n.kode);}catch(e){say("Kon nie Open Food Facts bereik nie ("+e.message+"). Kontroleer jou internet of voeg handmatig by.");noodpad(n.kode);return;}
@@ -227,9 +290,11 @@ async function bewaar(){
   const kd=$("n-kode").value.trim();
   if(kd){const n=normaliseer(kd);if(n.fout){alert(n.fout);return;}barcode=n.kode;id=n.kode;}
   else{const lokaal=(await allP()).filter(p=>p.id.startsWith("LOCAL-")).length+1;id="LOCAL-"+String(lokaal).padStart(4,"0");}
+  const bestaan=await getP(id);
+  if(bestaan){alert(bestaan.deleted?"Hierdie produk is in die snuisterykas. Bring dit terug in die Produkte-oortjie.":"Hierdie produk bestaan reeds.");return;}
   const g=k=>num($(k).value.replace(",","."));
   const p={id,barcode,internalCode:barcode?null:id,name:naam,brand:$("n-handel").value.trim(),packLabel:"",
-    nutrition:{kcal:g("n-kcal"),protein:g("n-prot"),carbs:g("n-koolh"),fat:g("n-vet"),sugar:g("n-suiker"),salt:g("n-sout"),fibre:g("n-vesel")},
+    nutrition:{kcal:g("n-kcal"),protein:g("n-prot"),carbs:g("n-koolh"),fat:g("n-vet"),sugar:g("n-suiker"),salt:g("n-sout")===null?null:g("n-sout")/1000,fibre:g("n-vesel")},
     nutritionNote:"",nutritionOverride:{},ingredients:"",glutenStatus:$("n-gluten").value,glutenReason:"Jy het dit self ingestel.",
     glutenFreeClaim:false,glutenOverride:null,source:"manual",createdAt:new Date().toISOString()};
   await putP(p);$("vorm").reset();nav("skan");say("Produk gestoor.");wys(p);
@@ -237,11 +302,16 @@ async function bewaar(){
 
 /* ---------- Produklys en rugsteun ---------- */
 async function laaiLys(){
-  const l=(await allP()).sort((a,b)=>a.name.localeCompare(b.name,"af"));
+  const a=(await allP()).sort((x,y)=>x.name.localeCompare(y.name,"af")),l=a.filter(p=>!p.deleted),sn=a.filter(p=>p.deleted);
   $("lys").innerHTML=l.length?l.map(p=>`<div class="item"><div><b>${esc(p.name)}</b><div class="small">${esc(p.brand)}</div></div>
     <div><span class="badge b-${effStatus(p)}">${STATUS[effStatus(p)]}</span> <button class="alt" data-open="${esc(p.id)}" style="min-height:36px;padding:4px 10px">Wys</button></div></div>`).join("")
     :`<p class="small">Nog geen produkte nie. Skandeer jou eerste een.</p>`;
+  $("snuister").innerHTML=sn.length?sn.map(p=>`<div class="item"><div><b>${esc(p.name)}</b></div>
+    <div><button class="alt" data-terug="${esc(p.id)}" style="min-height:36px;padding:4px 10px">Terugbring</button> <button class="alt" data-weg="${esc(p.id)}" style="min-height:36px;padding:4px 10px">Vee permanent uit</button></div></div>`).join("")
+    :`<p class="small">Die snuisterykas is leeg.</p>`;
   document.querySelectorAll("[data-open]").forEach(b=>b.onclick=async()=>{nav("skan");wys(await getP(b.dataset.open));});
+  document.querySelectorAll("[data-terug]").forEach(b=>b.onclick=async()=>{const p=await getP(b.dataset.terug);p.deleted=false;delete p.deletedAt;await putP(p);laaiLys();});
+  document.querySelectorAll("[data-weg]").forEach(b=>b.onclick=async()=>{if(confirm("Vee permanent uit? Dit kan nie ongedaan gemaak word nie."))await delP(b.dataset.weg),laaiLys();});
 }
 async function uitvoer(){
   const data={schemaVersion:1,exportedAt:new Date().toISOString(),products:await allP()};
@@ -266,4 +336,3 @@ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
 </script>
 </body>
 </html>
-
