@@ -38,8 +38,9 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}
 </style>
 </head>
 <body>
-<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 2: pryse en vergelyking</div></header>
+<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 2: pryse, soek en rugsteun</div></header>
 <main>
+<div id="herinner"></div>
 
 <section id="v-skan">
   <div class="card">
@@ -55,11 +56,26 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}
   <div id="resultaat"></div>
 </section>
 
-<section id="v-pantry" class="hide"><div class="card"><h2>Gestoorde produkte</h2><div id="lys"></div></div>
+<section id="v-pantry" class="hide"><div class="card"><h2>Produkte</h2>
+  <input id="q" type="search" placeholder="Soek naam, handelsnaam, barcode, groep…" autocomplete="off">
+  <div class="row"><select id="f-gluten"><option value="">Alle gluten</option><option value="bevat">Bevat gluten</option><option value="spore">Kan spore bevat</option><option value="geen">Geen gluten gevind</option><option value="onbekend">Onbekend</option><option value="sonder">Versteek bevat en spore</option></select>
+  <select id="f-sort"><option value="az">A tot Z</option><option value="za">Z tot A</option><option value="nuut">Nuutste eerste</option><option value="gewysig">Laas gewysig</option><option value="ster">Gunstelinge eerste</option><option value="kat">Per kategorie</option><option value="groep">Per groep</option><option value="goedkoopste">Goedkoopste</option></select></div>
+  <div class="row"><select id="f-groep"></select><select id="f-kat"></select></div>
+  <div style="display:flex;gap:14px;flex-wrap:wrap;margin:6px 0"><label><input type="checkbox" id="f-geen" style="width:auto;min-height:0"> Geen prys</label><label><input type="checkbox" id="f-ou" style="width:auto;min-height:0"> Ou prys</label><label><input type="checkbox" id="f-ster" style="width:auto;min-height:0"> Gunstelinge</label></div>
+  <div class="small" id="tel"></div>
+  <div class="row" style="margin:8px 0"><button class="alt" id="btnKies">Kies</button><button class="alt" id="btnSkoon">Maak filters skoon</button></div>
+  <div id="bondel" class="hide card" style="background:var(--bg)">
+   <div class="row"><button class="alt" id="b-alles">Kies alles in lys</button><button class="alt" id="b-niks">Kies niks</button></div><div class="small" id="b-tel"></div>
+   <div class="row" style="margin-top:6px"><input id="b-groep" list="grp-lys" placeholder="Groep"><button id="b-sg" style="flex:0 0 auto">Stel groep</button></div>
+   <div class="row" style="margin-top:6px"><input id="b-kat" list="kat-lys" placeholder="Kategorie"><button id="b-sk" style="flex:0 0 auto">Stel kategorie</button></div>
+   <div class="row" style="margin-top:6px"><button class="alt" id="b-ster">★ Voeg by</button><button class="alt" id="b-nster">☆ Verwyder</button></div>
+   <div class="row" style="margin-top:6px"><button class="alt" id="b-snuis">Na snuisterykas</button><button class="alt hide" id="b-ontdoen">Ontdoen</button></div></div>
+  <div id="lys"></div></div>
   <div class="card"><h2>Vergelyk per groep</h2><select id="grpSel"></select><div id="grpRes" style="margin-top:8px"></div></div>
   <div class="card"><h2>Snuisterykas</h2><div id="snuister"></div></div>
   <div class="card"><h2>Rugsteun</h2><p class="small">Jou data bly net op hierdie foon. Laai gereeld 'n rugsteun af.</p>
-  <button class="alt full" id="btnUit">Laai rugsteun af</button></div></section>
+  <button class="alt full" id="btnUit">Laai rugsteun af</button>
+  <label for="invoer" style="margin-top:12px">Lees 'n rugsteun-lêer in</label><input type="file" id="invoer" accept=".json,application/json"><div id="inv" style="margin-top:8px"></div></div></section>
 
 <section id="v-nuut" class="hide"><div class="card"><h2>Voeg produk handmatig by</h2>
   <p class="small">Net die naam is nodig. Die res kan jy later aanvul.</p>
@@ -75,6 +91,7 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}
   <label for="n-gluten">Gluten</label>
   <select id="n-gluten"><option value="onbekend">Onbekend</option><option value="bevat">Bevat gluten</option><option value="spore">Kan spore bevat</option><option value="geen">Geen gluten gevind</option></select>
   <button class="full" id="btnBewaar" style="margin-top:12px">Stoor produk</button></form></div></section>
+<datalist id="kat-lys"></datalist><datalist id="grp-lys"></datalist>
 </main>
 <nav><button class="on" data-v="skan">Skandeer</button><button data-v="pantry">Produkte</button><button data-v="nuut">Handmatig</button></nav>
 
@@ -176,7 +193,7 @@ function kaart(p){
   ${p.nutritionNote?`<p class="small">${esc(p.nutritionNote)}</p>`:""}
   ${p.ingredients?`<details><summary>Bestanddele</summary><p class="small">${esc(p.ingredients)}</p></details>`:""}
   <p class="small">Bron: ${p.source==="manual"?"handmatig":"Open Food Facts"}</p>
-  <div class="row" style="margin-top:10px"><button data-act="wysig">Wysig</button>${p.source==="openfoodfacts"?'<button class="alt" data-act="verfris">Verfris</button>':""}<button class="alt" data-act="vee">Vee uit</button></div></div>`;
+  <div class="row" style="margin-top:10px"><button data-act="wysig">Wysig</button><button class="alt" data-act="ster" style="flex:0 0 56px">${p.starred?"★":"☆"}</button>${p.source==="openfoodfacts"?'<button class="alt" data-act="verfris">Verfris</button>':""}<button class="alt" data-act="vee">Vee uit</button></div></div>`;
 }
 let huidig=null;
 async function wys(p,oop){
@@ -185,9 +202,11 @@ async function wys(p,oop){
   document.querySelector("[data-act=wysig]").onclick=()=>wysigVorm(p);
   const vf=document.querySelector("[data-act=verfris]");if(vf)vf.onclick=()=>verfris(p);
   document.querySelector("[data-act=vee]").onclick=()=>veeUit(p);
+  document.querySelector("[data-act=ster]").onclick=async()=>{p.starred=!p.starred;await putP(p);wys(p);};
   try{await prysKaart(p,oop);}catch(e){$("pryse").innerHTML='<p class="small">Pryse kon nie laai nie: '+esc(e.message||e)+" Maak ander oortjies van hierdie program toe en herlaai.</p>";}
 }
 function wysigVorm(p){
+  vulLyste();
   const eie=k=>p.source!=="manual"&&p.nutritionOverride&&p.nutritionOverride[k]!=null;
   const velde=VELDE.map(([k,l,u])=>{const v=effV(p,k);
     return `<label for="w-${k}">${l} (${u})${eie(k)?` ✎ <button type="button" class="alt" data-herstel="${k}" style="min-height:32px;padding:2px 8px">Herstel</button>`:""}</label>
@@ -195,6 +214,9 @@ function wysigVorm(p){
   $("resultaat").innerHTML=`<div class="card"><h2>Wysig produk</h2>
   <label for="w-naam">Naam</label><input id="w-naam" value="${esc(p.name)}">
   <label for="w-handel">Handelsnaam</label><input id="w-handel" value="${esc(p.brand)}">
+  <label for="w-kat">Kategorie</label><input id="w-kat" list="kat-lys" value="${esc(p.category||"")}">
+  <label for="w-groep">Vergelykingsgroep</label><input id="w-groep" list="grp-lys" value="${esc(p.group||"")}">
+  <label><input type="checkbox" id="w-ster" style="width:auto;min-height:0" ${p.starred?"checked":""}> Gunsteling ★</label>
   <h2 style="margin-top:14px">Voeding per 100 g</h2>${velde}
   <h2 style="margin-top:14px">Omskakelaar</h2>
   <label><input type="checkbox" id="w-porsie" style="width:auto;min-height:0"> Waardes is per porsie</label>
@@ -222,6 +244,7 @@ function wysigVorm(p){
     const nm=$("w-naam").value.trim(),hd=$("w-handel").value.trim();
     if(nm&&nm!==p.name){p.name=nm;p.nameEdited=true;}
     if(hd!==p.brand){p.brand=hd;p.brandEdited=true;}
+    p.category=$("w-kat").value.trim()||null;p.group=$("w-groep").value.trim()||null;p.starred=$("w-ster").checked;
     for(const k in nuut){if(p.source==="manual")p.nutrition[k]=nuut[k];else{p.nutritionOverride=p.nutritionOverride||{};p.nutritionOverride[k]=nuut[k];}}
     await putP(p);say("Gestoor.");wys(p);
   };
@@ -390,24 +413,122 @@ function laaiGroepe(a){
 }
 
 /* ---------- Produklys en rugsteun ---------- */
+const KATS=["Suiwel","Graan en brood","Vleis en vis","Vrugte en groente","Droëware","Blikkieskos","Sous en speserye","Drank","Vrostes","Snoep en versnaperinge","Huishoudelik","Ander"];
+const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){return null;}};
+const nf=t=>String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+const A=(x,y)=>String(x||"").localeCompare(String(y||""),"af");
+const bulkPut=(arr,st)=>tx("readwrite",s=>{arr.forEach(x=>s.put(x));},st);
+let cache={prods:[],prs:[],info:{}},kies=false,sel=new Set(),undo=null;
+let ST={q:"",gluten:"",groep:"",kat:"",geen:false,ou:false,ster:false,sort:"az"};
+try{Object.assign(ST,JSON.parse(ls("maaltydLys")||"{}"));}catch(e){}
+const bewaarST=()=>ls("maaltydLys",JSON.stringify(ST));
+const rang=i=>i.cheap?(i.cheap.kind==="g"?0:1):2;
+const SORT={az:(a,b)=>A(a.name,b.name),za:(a,b)=>A(b.name,a.name),nuut:(a,b)=>A(b.createdAt,a.createdAt),gewysig:(a,b)=>A(b.updatedAt,a.updatedAt),
+ ster:(a,b)=>(b.starred?1:0)-(a.starred?1:0)||A(a.name,b.name),kat:(a,b)=>A(a.category||"zzzz",b.category||"zzzz")||A(a.name,b.name),
+ groep:(a,b)=>A(a.group||"zzzz",b.group||"zzzz")||A(a.name,b.name),
+ goedkoopste:(a,b)=>{const x=cache.info[a.id],y=cache.info[b.id];return rang(x)-rang(y)||(x.cheap&&y.cheap?x.cheap.cents-y.cheap.cents:0)||A(a.name,b.name);}};
+async function vulLyste(){
+  const a=(await allP()).filter(p=>!p.deleted);
+  const k=[...new Set([...KATS,...a.map(p=>(p.category||"").trim()).filter(Boolean)])],g=[...new Set(a.map(p=>(p.group||"").trim()).filter(Boolean))];
+  $("kat-lys").innerHTML=k.map(x=>`<option value="${esc(x)}">`).join("");$("grp-lys").innerHTML=g.map(x=>`<option value="${esc(x)}">`).join("");
+}
+function setCtl(){
+  $("q").value=ST.q;$("f-gluten").value=ST.gluten;$("f-sort").value=ST.sort;
+  $("f-groep").value=ST.groep;ST.groep=$("f-groep").value;$("f-kat").value=ST.kat;ST.kat=$("f-kat").value;
+  $("f-geen").checked=ST.geen;$("f-ou").checked=ST.ou;$("f-ster").checked=ST.ster;
+}
+function filtreer(){
+  const f=ST,q=nf(f.q).split(/\s+/).filter(Boolean),gp=nf(f.groep);
+  return cache.prods.filter(p=>{
+    if(p.deleted)return false;
+    const hay=nf([p.name,p.brand,p.barcode,p.group,p.category].join(" "));
+    if(!q.every(t=>hay.includes(t)))return false;
+    const g=effStatus(p);
+    if(f.gluten==="sonder"){if(g==="bevat"||g==="spore")return false;}else if(f.gluten&&g!==f.gluten)return false;
+    if(f.groep&&nf(p.group)!==gp)return false;
+    if(f.kat==="__geen"?!!p.category:(f.kat&&p.category!==f.kat))return false;
+    const i=cache.info[p.id];
+    if(f.geen&&i.n)return false;
+    if(f.ou&&!(i.n&&i.old))return false;
+    if(f.ster&&!p.starred)return false;
+    return true;}).sort(SORT[f.sort]||SORT.az);
+}
+const rij=p=>{const i=cache.info[p.id],c=i.cheap,st=effStatus(p);
+  return `<div class="item">${kies?`<input type="checkbox" data-kies="${esc(p.id)}" ${sel.has(p.id)?"checked":""} style="width:28px;flex:0 0 28px;min-height:28px">`:""}
+  <div style="flex:1;min-width:0"><b>${esc(p.name)}</b><div class="small">${esc([p.brand,p.category,p.group].filter(Boolean).join(" · "))}</div><span class="badge b-${st}" style="font-size:.75rem">${STATUS[st]}</span></div>
+  <div style="text-align:right"><div class="small">${c?(c.kind==="stuk"?rand(c.cents)+" /stuk":rand(c.cents)+" /100 g"):"geen prys"}${i.old?" · ou":""}</div>
+  <button class="alt" data-st="${esc(p.id)}" style="min-height:36px;padding:2px 10px">${p.starred?"★":"☆"}</button> <button class="alt" data-open="${esc(p.id)}" style="min-height:36px;padding:2px 10px">Wys</button></div></div>`;};
+function renderLys(){
+  const l=filtreer(),tot=cache.prods.filter(p=>!p.deleted).length;
+  $("tel").textContent=l.length+" van "+tot+" produkte";
+  $("lys").innerHTML=l.length?l.map(rij).join(""):`<p class="small">${tot?"Geen produkte pas by die soek of filters nie.":"Nog geen produkte nie. Skandeer jou eerste een."}</p>`;
+  $("b-tel").textContent=sel.size+" gekies";
+}
 async function laaiLys(){
-  const a=(await allP()).sort((x,y)=>x.name.localeCompare(y.name,"af")),l=a.filter(p=>!p.deleted),sn=a.filter(p=>p.deleted);
-  $("lys").innerHTML=l.length?l.map(p=>`<div class="item"><div><b>${esc(p.name)}</b><div class="small">${esc(p.brand)}</div></div>
-    <div><span class="badge b-${effStatus(p)}">${STATUS[effStatus(p)]}</span> <button class="alt" data-open="${esc(p.id)}" style="min-height:36px;padding:4px 10px">Wys</button></div></div>`).join("")
-    :`<p class="small">Nog geen produkte nie. Skandeer jou eerste een.</p>`;
-  laaiGroepe(a);
+  const a=await allP(),prs=await allPr(),per={};
+  cache.prods=a;cache.prs=prs;prs.forEach(e=>(per[e.productId]=per[e.productId]||[]).push(e));cache.info={};
+  a.forEach(p=>{const es=per[p.id]||[],pw=perWinkel(es).map(eenh),gs=pw.filter(u=>u.kind==="g"),arr=gs.length?gs:pw;
+    const l=nuutste(es)[0];cache.info[p.id]={n:es.length,cheap:arr.length?arr.reduce((m,u)=>u.cents<m.cents?u:m):null,old:l?dae(l)>30:false};});
+  const l=a.filter(p=>!p.deleted),sn=a.filter(p=>p.deleted),u=k=>[...new Set(l.map(p=>(p[k]||"").trim()).filter(Boolean))].sort(A);
+  $("f-groep").innerHTML='<option value="">Alle groepe</option>'+u("group").map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join("");
+  $("f-kat").innerHTML='<option value="">Alle kategorieë</option><option value="__geen">Sonder kategorie</option>'+u("category").map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join("");
+  setCtl();laaiGroepe(a);vulLyste();renderLys();
   $("snuister").innerHTML=sn.length?sn.map(p=>`<div class="item"><div><b>${esc(p.name)}</b></div>
     <div><button class="alt" data-terug="${esc(p.id)}" style="min-height:36px;padding:4px 10px">Terugbring</button> <button class="alt" data-weg="${esc(p.id)}" style="min-height:36px;padding:4px 10px">Vee permanent uit</button></div></div>`).join("")
     :`<p class="small">Die snuisterykas is leeg.</p>`;
-  document.querySelectorAll("[data-open]").forEach(b=>b.onclick=async()=>{nav("skan");wys(await getP(b.dataset.open));});
   document.querySelectorAll("[data-terug]").forEach(b=>b.onclick=async()=>{const p=await getP(b.dataset.terug);p.deleted=false;delete p.deletedAt;await putP(p);laaiLys();});
   document.querySelectorAll("[data-weg]").forEach(b=>b.onclick=async()=>{if(confirm("Vee permanent uit? Dit kan nie ongedaan gemaak word nie."))await delP(b.dataset.weg),laaiLys();});
 }
+async function bondel(fn,wys2){
+  const ps=cache.prods.filter(p=>sel.has(p.id));if(!ps.length){alert("Kies eers produkte.");return;}
+  undo=ps.map(p=>JSON.parse(JSON.stringify(p)));
+  for(const p of ps){fn(p);await putP(p);}
+  sel.clear();await laaiLys();$("b-ontdoen").classList.remove("hide");
+}
+
+/* ---------- Rugsteun-herinnering en invoer ---------- */
+async function laaiHerinner(){
+  const n=(await allP()).length,d=ls("laasteRugsteun"),ouD=d?(Date.now()-new Date(d+"T12:00:00"))/864e5:null;
+  $("herinner").innerHTML=n&&(ouD===null||ouD>60)?`<div class="card" style="border-color:var(--org)"><b>Rugsteun nodig.</b> ${d?"Jou laaste rugsteun is "+Math.floor(ouD)+" dae oud.":"Jy het nog nooit 'n rugsteun gemaak nie."}
+   <button class="full" id="hr-knoppie" style="margin-top:8px">Laai rugsteun nou af</button></div>`:"";
+  if($("hr-knoppie"))$("hr-knoppie").onclick=uitvoer;
+}
+function skoonRug(d){
+  const U=["g","kg","ml","l","stuk"],ok=x=>Number.isFinite(x)&&x>0;
+  d.products.forEach(p=>{if(!STATUS[p.glutenStatus])p.glutenStatus="onbekend";if(p.glutenOverride&&!STATUS[p.glutenOverride])p.glutenOverride=null;
+    ["nutrition","nutritionOverride"].forEach(k=>{if(!p[k]||typeof p[k]!=="object")p[k]={};});p.brand=String(p.brand||"");p.packLabel=String(p.packLabel||"");});
+  d.prices=d.prices.filter(e=>e&&/^[\w-]+$/.test(e.id)&&typeof e.productId==="string"&&typeof e.storeId==="string"&&U.includes(e.packUnit)&&ok(e.priceCents)&&ok(e.packSize)&&/^\d{4}-\d\d-\d\d$/.test(e.date));
+  d.prices.forEach(e=>{e.multi=Math.max(1,Math.round(+e.multi||1));e.qty=Math.max(0,Math.round(+e.qty||0));e.branch=String(e.branch||"");});
+}
+async function leesRugsteun(f){
+  try{
+    const d=JSON.parse(await f.text());
+    if(!d||!Array.isArray(d.products)||typeof d.schemaVersion!=="number")throw new Error("Dit is nie 'n rugsteun van hierdie program nie.");
+    if(d.schemaVersion>2)throw new Error("Hierdie rugsteun kom van 'n nuwer weergawe van die program.");
+    if(d.products.some(p=>!p||typeof p.id!=="string"||typeof p.name!=="string"))throw new Error("Die lêer is beskadig.");
+    d.prices=Array.isArray(d.prices)?d.prices:[];skoonRug(d);
+    $("inv").innerHTML=`<p class="small">${d.products.length} produkte en ${d.prices.length} pryse, gemaak op ${esc((d.exportedAt||"onbekend").slice(0,10))}.</p>
+      <div class="row"><button id="inv-saam">Voeg saam</button><button class="alt" id="inv-vervang">Vervang alles</button></div>
+      <p class="small">Voeg saam: nuwe items kom by, en by dieselfde item wen die nuutste wysiging. Vervang alles: jou huidige data word eers as rugsteun afgelaai en dan uitgevee.</p>`;
+    $("inv-saam").onclick=async()=>{
+      const bp=new Map((await allP()).map(p=>[p.id,p])),br=new Map((await allPr()).map(e=>[e.id,e]));
+      const np=d.products.filter(p=>{const o=bp.get(p.id);return !o||(p.updatedAt||"")>(o.updatedAt||"");});
+      const nr=d.prices.filter(e=>{const o=br.get(e.id);return !o||(e.updatedAt||"")>(o.updatedAt||"");});
+      await bulkPut(np,"products");await bulkPut(nr,"prices");
+      $("inv").innerHTML=`<p class="small"><b>Klaar.</b> ${np.length} produkte en ${nr.length} pryse bygevoeg of opgedateer.</p>`;laaiLys();laaiHerinner();};
+    $("inv-vervang").onclick=async()=>{
+      if(!confirm("Alles op hierdie foon word vervang. Jou huidige data word eers as rugsteun afgelaai. Gaan voort?"))return;
+      await uitvoer();await tx("readwrite",s=>s.clear());await tx("readwrite",s=>s.clear(),"prices");
+      await bulkPut(d.products,"products");await bulkPut(d.prices,"prices");
+      $("inv").innerHTML=`<p class="small"><b>Klaar.</b> ${d.products.length} produkte en ${d.prices.length} pryse ingelees.</p>`;laaiLys();laaiHerinner();};
+  }catch(err){$("inv").innerHTML='<p class="small"><b>Kon nie invoer nie:</b> '+esc(err.message)+"</p>";}
+}
+
 async function uitvoer(){
   const data={schemaVersion:2,exportedAt:new Date().toISOString(),products:await allP(),prices:await allPr()};
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:"application/json"}));
-  a.download="maaltyd-rugsteun-"+new Date().toISOString().slice(0,10)+".json";a.click();
+  a.download="maaltyd-rugsteun-"+new Date().toISOString().slice(0,10)+".json";a.click();ls("laasteRugsteun",vandag());laaiHerinner();
 }
 
 /* ---------- Navigasie ---------- */
@@ -423,6 +544,27 @@ $("btnSoek").onclick=()=>soek($("kode").value);
 $("kode").addEventListener("keydown",e=>{if(e.key==="Enter")soek($("kode").value);});
 $("btnBewaar").onclick=bewaar;$("btnUit").onclick=uitvoer;
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+$("q").oninput=e=>{ST.q=e.target.value;bewaarST();renderLys();};
+[["f-gluten","gluten"],["f-sort","sort"],["f-groep","groep"],["f-kat","kat"]].forEach(([id,k])=>$(id).onchange=e=>{ST[k]=e.target.value;bewaarST();renderLys();});
+[["f-geen","geen"],["f-ou","ou"],["f-ster","ster"]].forEach(([id,k])=>$(id).onchange=e=>{ST[k]=e.target.checked;bewaarST();renderLys();});
+$("btnSkoon").onclick=()=>{Object.assign(ST,{q:"",gluten:"",groep:"",kat:"",geen:false,ou:false,ster:false});bewaarST();setCtl();renderLys();};
+$("btnKies").onclick=()=>{kies=!kies;sel.clear();$("bondel").classList.toggle("hide",!kies);$("btnKies").textContent=kies?"Klaar met kies":"Kies";renderLys();};
+$("lys").onclick=async e=>{
+  const b=e.target.closest("button,input");if(!b)return;
+  if(b.dataset.open){nav("skan");wys(await getP(b.dataset.open));}
+  else if(b.dataset.st){const p=cache.prods.find(x=>x.id===b.dataset.st);p.starred=!p.starred;await putP(p);renderLys();}
+  else if(b.dataset.kies){b.checked?sel.add(b.dataset.kies):sel.delete(b.dataset.kies);$("b-tel").textContent=sel.size+" gekies";}
+};
+$("b-alles").onclick=()=>{filtreer().forEach(p=>sel.add(p.id));renderLys();};
+$("b-niks").onclick=()=>{sel.clear();renderLys();};
+$("b-sg").onclick=()=>{const v=$("b-groep").value.trim();if(!v){alert("Tik 'n groepnaam.");return;}bondel(p=>{p.group=v;});};
+$("b-sk").onclick=()=>{const v=$("b-kat").value.trim();if(!v){alert("Tik 'n kategorie.");return;}bondel(p=>{p.category=v;});};
+$("b-ster").onclick=()=>bondel(p=>{p.starred=true;});
+$("b-nster").onclick=()=>bondel(p=>{p.starred=false;});
+$("b-snuis").onclick=()=>{if(sel.size&&confirm("Skuif "+sel.size+" produkte na die snuisterykas?"))bondel(p=>{p.deleted=true;p.deletedAt=new Date().toISOString();});else if(!sel.size)alert("Kies eers produkte.");};
+$("b-ontdoen").onclick=async()=>{if(!undo)return;await bulkPut(undo,"products");undo=null;$("b-ontdoen").classList.add("hide");await laaiLys();};
+$("invoer").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)leesRugsteun(f);};
+laaiHerinner();vulLyste();
 </script>
 </body>
 </html>
