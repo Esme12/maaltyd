@@ -108,7 +108,7 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}nav button{paddin
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const say=t=>{$("boodskap").textContent=t||""};
-
+ 
 /* ---------- Stoor (IndexedDB) ---------- */
 let _db;
 function db(){return _db||(_db=new Promise((ok,fail)=>{
