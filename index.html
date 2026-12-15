@@ -38,7 +38,7 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}nav button{paddin
 </style>
 </head>
 <body>
-<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 4: resepte</div></header>
+<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 5: kalender</div></header>
 <main>
 <div id="herinner"></div>
 
@@ -78,9 +78,10 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}nav button{paddin
   <button class="alt full" id="btnUit">Laai rugsteun af</button>
   <label for="invoer" style="margin-top:12px">Lees 'n rugsteun-lêer in</label><input type="file" id="invoer" accept=".json,application/json"><div id="inv" style="margin-top:8px"></div></div></section>
 
-<section id="v-voorraad" class="hide"><div class="card"><h2>Koop weer</h2><div id="vkoop"></div></div>
-  <div class="card"><h2>In die koskas</h2><input id="vq" type="search" placeholder="Soek in koskas…" autocomplete="off"><div id="vlys" style="margin-top:8px"></div></div></section>
+<section id="v-voorraad" class="hide"><div class="row" style="margin-bottom:10px"><button id="vt-ing">Bestanddele</button><button class="alt" id="vt-vries">Vrieskas</button></div><div id="vk-ing"><div class="card"><h2>Koop weer</h2><div id="vkoop"></div></div>
+  <div class="card"><h2>In die koskas</h2><input id="vq" type="search" placeholder="Soek in koskas…" autocomplete="off"><div id="vlys" style="margin-top:8px"></div></div></div><div id="vk-vries" class="hide"></div></section>
 <section id="v-resepte" class="hide"><div id="rt"></div></section>
+<section id="v-kalender" class="hide"><div id="kal"></div></section>
 <section id="v-nuut" class="hide"><div class="card"><h2>Voeg produk handmatig by</h2>
   <p class="small">Net die naam is nodig. Die res kan jy later aanvul.</p>
   <form id="vorm" onsubmit="return false">
@@ -102,7 +103,7 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}nav button{paddin
   <button class="alt full" id="btnHandKans" type="button" style="margin-top:8px">Kanselleer</button></form></div></section>
 <datalist id="kat-lys"></datalist><datalist id="grp-lys"></datalist>
 </main>
-<nav><button class="on" data-v="skan">Skandeer</button><button data-v="pantry">Produkte</button><button data-v="voorraad">Koskas</button><button data-v="resepte">Resepte</button></nav>
+<nav><button class="on" data-v="skan">Skandeer</button><button data-v="pantry">Produkte</button><button data-v="voorraad">Koskas</button><button data-v="resepte">Resepte</button><button data-v="kalender">Kalender</button></nav>
 
 <script>
 "use strict";
@@ -114,8 +115,8 @@ const say=t=>{$("boodskap").textContent=t||""};
 /* ---------- Stoor (IndexedDB) ---------- */
 let _db;
 function db(){return _db||(_db=new Promise((ok,fail)=>{
-  const r=indexedDB.open("maaltyd",4);
-  r.onupgradeneeded=()=>{["products","prices","stock","recipes","meals"].forEach(n=>{if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n,{keyPath:"id"});});};
+  const r=indexedDB.open("maaltyd",6);
+  r.onupgradeneeded=()=>{["products","prices","stock","recipes","meals","freezer","people","plan"].forEach(n=>{if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n,{keyPath:"id"});});};
   r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);}));}
 async function tx(mode,fn,store="products"){const d=await db();return new Promise((ok,fail)=>{
   const t=d.transaction(store,mode),s=t.objectStore(store),q=fn(s);
@@ -545,7 +546,7 @@ function rekenResep(r,f){
   if(mis.size)prob.push("Voeding ontbreek by sommige produkte, dus is die voeding onvolledig.");
   return{rows,tot,mis:[...mis],prob,c,est,onvol,gluten:gl.bevat?"bevat":gl.spore?"spore":gl.onbekend?"onbekend":"geen"};
 }
-async function rtInit(){await rcLaai();if(RE)rtEd();else await rtLys();}
+async function rtInit(){await rcLaai();if(RTGO){const g=RTGO;RTGO=null;await rtWys(g.id,g.por);$("r-kook").classList.remove("hide");return;}if(RE)rtEd();else await rtLys();}
 async function rtLys(){
   await rcLaai();const rs=(await allRe()).sort((x,y)=>A(x.name,y.name));
   $("rt").innerHTML=`<div class="card"><h2>Resepte</h2><input id="rq" type="search" placeholder="Soek resep…" autocomplete="off"><button class="full" data-act="nuut" style="margin-top:8px">Nuwe resep</button><div id="rlys" style="margin-top:8px"></div></div>`;
@@ -558,8 +559,10 @@ async function rtWys(id,por){
   await rcLaai();const r=await getRe(id);if(!r){rtLys();return;}
   por=por>0?por:r.servings;const f=por/r.servings,x=rekenResep(r,f),n=rekenResep(r,1);
   const ms=(await allMe()).filter(m=>m.recipeId===id).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
-  const opts=r.lines.filter(l=>l.opt);
+  const vars=(await allRe()).filter(v=>v.variantOf===id),opts=r.lines.filter(l=>l.opt),fr=(await allFr()).filter(b=>b.recipeId===id&&b.qty>0).reduce((a,b)=>a+b.qty,0);
   $("rt").innerHTML=`<div class="card"><h2>${esc(r.name)}</h2>${r.lines.length?`<span class="badge b-${x.gluten}">${STATUS[x.gluten]}</span>`:""}
+  ${vars.length?`<p class="small">Variante: ${vars.map(v=>`<button class="alt" data-act="oop" data-id="${esc(v.id)}" style="min-height:32px;padding:2px 8px">${esc(v.name)}</button>`).join(" ")}</p>`:""}
+  ${fr?`<p class="small">In die vrieskas: <b>${fr}</b> porsies</p>`:""}
   <label for="r-por">Porsies</label><input id="r-por" inputmode="decimal" value="${String(por).replace(".",",")}">
   <h2 style="margin-top:14px">Bestanddele</h2><table>${x.rows.map(w=>`<tr><td>${esc(w.name)}${w.l.opt?" (opsioneel)":""}${w.l.note?`<div class="small">${esc(w.l.note)}</div>`:""}</td><td>${Math.round(w.g*10)/10} g</td><td>${w.free?"gratis":w.bad?"?":(w.k.mis>0&&w.k.c===0?"geen prys":rand(w.k.c)+(w.k.est?" ~":""))}</td></tr>`).join("")||'<tr><td>Geen bestanddele</td></tr>'}</table>
   <h2 style="margin-top:14px">Voeding per porsie</h2><table>${VELDE.map(([k,l,u])=>{const v=n.tot[k]==null?null:n.tot[k]/r.servings;return `<tr><td>${l}</td><td>${v==null?'<span class="miss">ontbreek</span>':sd(v,k)+" "+u+(n.mis.includes(k)?" +":"")}</td></tr>`;}).join("")}</table>
@@ -569,15 +572,18 @@ async function rtWys(id,por){
   ${x.prob.length?`<p class="small"><b>Let op:</b></p>${x.prob.map(t=>`<p class="small" style="margin:2px 0">• ${esc(t)}</p>`).join("")}`:""}
   ${r.steps?`<details style="margin-top:10px"><summary>Stappe</summary><p style="white-space:pre-wrap">${esc(r.steps)}</p></details>`:""}
   <div class="row" style="margin-top:12px"><button data-act="kookpaneel">Kook</button><button class="alt" data-act="wysig" data-id="${esc(id)}">Wysig</button></div>
+  <button class="alt full" data-act="variant" data-id="${esc(id)}" style="margin-top:8px">Maak glutenvrye variant</button>
   <div class="row" style="margin-top:8px"><button class="alt" data-act="vee" data-id="${esc(id)}">Vee uit</button><button class="alt" data-act="lys">Terug</button></div></div>
   <div class="card hide" id="r-kook"><h2>Kook ${String(por).replace(".",",")} porsies</h2>
   ${opts.map(l=>`<label><input type="checkbox" data-opt="${esc(l.id)}" checked style="width:auto;min-height:0"> ${esc(l.free?l.name:(RC.P[l.pid]||{name:l.name||"(produk ontbreek)"}).name)} (opsioneel)</label>`).join("")}
+  <div class="row"><div><label for="k-eet">Nou geëet</label><input id="k-eet" inputmode="numeric" value="${Math.min(1,por)}"></div><div><label for="k-vries">Vrieskas</label><input id="k-vries" inputmode="numeric" value="${Math.max(0,por-1)}"></div></div>
   <p class="small">Die bestanddele word van jou koskas afgetrek (oudste pak eerste) en die koste word by die maaltyd vasgelê.</p>
   <button class="full" data-act="kookNou" data-id="${esc(id)}">Kook nou</button></div>
   <div class="card"><h2>Gekookte maaltye</h2>${ms.length?ms.map(m=>`<div class="item"><div>${m.date} · ${String(m.servings).replace(".",",")} porsies</div><div><b>${rand(m.costCents)}</b>${m.incomplete?" (onvolledig)":m.est?" (deels geskat)":""}</div></div>`).join(""):'<p class="small">Nog nie gekook nie.</p>'}<p class="small">Koste is vasgelê toe jy gekook het.</p></div>`;
   $("r-por").onchange=e=>rtWys(id,pn(e.target.value));
+  $("k-eet").oninput=e=>{const v=Math.round(pn(e.target.value)||0);$("k-vries").value=Math.max(0,Math.round(por)-v);};
 }
-async function kook(r,por,aan){
+async function kook(r,por,aan,eet=0){
   await rcLaai();const f=por/r.servings,plan=[],tek=[];let c=0,onvol=false,est=false;
   for(const l of r.lines){
     if(l.free||(l.opt&&!aan.has(l.id)))continue;
@@ -590,8 +596,8 @@ async function kook(r,por,aan){
   if(tek.length&&!confirm("Nie genoeg in die koskas vir: "+tek.join(", ")+". Kook tog? Net wat daar is, word afgetrek."))return false;
   const dt=vandag(),mid="M"+Date.now()+Math.random().toString(36).slice(2,5),nou=new Date().toISOString();
   for(const x of plan)await putSt({id:"G"+mid+"-"+x.p.id,productId:x.p.id,type:"gebruik",qty:-x.q,kind:x.kind,date:dt,costCents:x.cost,mealId:mid,updatedAt:nou});
-  await putMe({id:mid,recipeId:r.id,name:r.name,date:dt,servings:por,costCents:Math.round(c),incomplete:onvol,est});
-  return true;
+  const meal={id:mid,recipeId:r.id,name:r.name,date:dt,servings:por,costCents:Math.round(c),incomplete:onvol,est,gluten:rekenResep(r,f).gluten,eaten:eet};
+  await putMe(meal);return meal;
 }
 const lyn=(l,i)=>{const p=RC.P[l.pid];
   return `<div class="card" id="ln-${i}"><b>Bestanddeel ${i+1}</b>
@@ -637,7 +643,7 @@ async function rtBewaar(){
   for(const l of r.lines){if(l.free){if(!l.name.trim()){alert("Gee die gratis bestanddeel 'n naam.");return;}}else if(!l.pid||!(l.g>0)){alert("Elke bestanddeel het 'n produk en gram nodig.");return;}}
   const o={id:r.id||"R"+Date.now()+Math.random().toString(36).slice(2,5),name:r.name.trim(),servings:r.servings,steps:r.steps||"",
     lines:r.lines.map(l=>({id:l.id,pid:l.free?null:l.pid,g:l.g||0,opt:!!l.opt,free:!!l.free,name:l.free?l.name.trim():"",note:l.note||""})),
-    createdAt:r.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};
+    variantOf:r.variantOf||null,createdAt:r.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};
   await putRe(o);RE=null;RP=null;rtWys(o.id);
 }
 function rtBind(){
@@ -657,11 +663,206 @@ function rtBind(){
     else if(a==="kans"){RE=null;RP=null;rtLys();}
     else if(a==="bewaar")await rtBewaar();
     else if(a==="wysig"){const r=await getRe(b.dataset.id);RE=JSON.parse(JSON.stringify(r));rtEd();window.scrollTo(0,0);}
+    else if(a==="variant"){const r=await getRe(b.dataset.id);RE=JSON.parse(JSON.stringify(r));RE.id=null;RE.name=r.name+" (glutenvry)";RE.variantOf=r.id;delete RE.createdAt;rtEd();window.scrollTo(0,0);}
     else if(a==="vee"){if(confirm("Vee hierdie resep uit?")){await delRe(b.dataset.id);rtLys();}}
     else if(a==="kookpaneel")$("r-kook").classList.toggle("hide");
     else if(a==="kookNou"){const r=await getRe(b.dataset.id),por=pn($("r-por").value)||r.servings;
+      const eet=Math.round(pn($("k-eet").value)||0),vr=Math.round(pn($("k-vries").value)||0);
+      if(eet<0||vr<0||eet+vr>por+1e-9){alert("Geëet plus vrieskas mag nie meer wees as die gekookte porsies nie.");return;}
       const aan=new Set([...document.querySelectorAll("[data-opt]")].filter(x=>x.checked).map(x=>x.dataset.opt));
-      if(await kook(r,por,aan)){say("Maaltyd gekook.");rtWys(b.dataset.id,por);}}
+      const m=await kook(r,por,aan,eet);
+      if(m){if(vr>0)await vriesIn(m,vr);if(PLAN_LINK){await planMark(PLAN_LINK,"gekook",m.id);PLAN_LINK=null;}rtWys(b.dataset.id,por);}}
+  });
+}
+
+/* ---------- Vrieskas ---------- */
+const allFr=()=>tx("readonly",s=>s.getAll(),"freezer"),putFr=f=>tx("readwrite",s=>s.put(f),"freezer");
+const TIPE_V={eet:"Geëet",weggooi:"Weggegooi",opdateer:"Opgedateer",voeg:"Bygevoeg"};
+const GL_ORDE=["bevat","spore","onbekend","geen"];
+const sorteerFr=bs=>bs.sort((x,y)=>(x.date+x.id).localeCompare(y.date+y.id));
+async function vriesIn(m,n){
+  await putFr({id:"F"+m.id,recipeId:m.recipeId,name:m.name,date:m.date,qty:n,costPer:m.costCents>0?m.costCents/m.servings:null,incomplete:!!m.incomplete,gluten:m.gluten||"onbekend",mealId:m.id,log:[],updatedAt:new Date().toISOString()});
+}
+async function voegByVries(rid,n){
+  const r=await getRe(rid);if(!r)return;await rcLaai();
+  const m=(await allMe()).filter(x=>x.recipeId===rid).sort((a,b)=>b.date.localeCompare(a.date))[0];
+  await putFr({id:"F"+Date.now()+Math.random().toString(36).slice(2,5),recipeId:rid,name:r.name,date:vandag(),qty:n,costPer:m&&m.costCents>0?m.costCents/m.servings:null,incomplete:!!(m&&m.incomplete),gluten:rekenResep(r,1).gluten,mealId:"",log:[{t:"voeg",q:n,d:vandag(),c:null}],updatedAt:new Date().toISOString()});
+}
+function neem(bs,n,tipe){
+  let left=n,c=0,onb=false;const d=vandag();
+  for(const b of bs){if(left<=0)break;const t=Math.min(left,b.qty);if(t<=0)continue;
+    b.qty-=t;left-=t;b.log=b.log||[];const ck=b.costPer==null?null:Math.round(t*b.costPer);
+    if(tipe==="weggooi"){if(ck==null)onb=true;else c+=ck;}
+    b.log.push({t:tipe,q:t,d,c:tipe==="weggooi"?ck:null});b._k=1;}
+  return{c,onb};
+}
+async function bewaarFr(bs){for(const b of bs)if(b._k){delete b._k;b.updatedAt=new Date().toISOString();await putFr(b);}}
+async function laaiVries(msg){
+  const all=await allFr(),act=all.filter(b=>b.qty>0),waarsku=ls("vrieskasWaarsku")!=="0",G={};
+  act.forEach(b=>(G[b.recipeId]=G[b.recipeId]||[]).push(b));
+  const rs=(await allRe()).sort((x,y)=>A(x.name,y.name)),totaal=act.reduce((a,b)=>a+b.qty,0);
+  let verlies=0,vp=0,vonb=false;
+  all.forEach(b=>(b.log||[]).forEach(l=>{if(l.t==="weggooi"){vp+=l.q;if(l.c==null)vonb=true;else verlies+=l.c;}}));
+  const grp=Object.entries(G).map(([rid,bs])=>{sorteerFr(bs);
+    const tot=bs.reduce((a,b)=>a+b.qty,0),dae0=(Date.now()-new Date(bs[0].date+"T12:00:00"))/864e5,gl=GL_ORDE.find(g=>bs.some(b=>b.gluten===g))||"onbekend";
+    const hist=all.filter(b=>b.recipeId===rid).flatMap(b=>(b.log||[]).map(l=>({...l}))).sort((x,y)=>y.d.localeCompare(x.d)).slice(0,8);
+    return `<div class="card fgroep" data-rid="${esc(rid)}"><b>${esc(bs[0].name)}</b> <span class="badge b-${gl}" style="font-size:.75rem">${STATUS[gl]}</span>
+    <p style="font-size:1.2rem;margin:4px 0"><b>${tot}</b> porsies ${waarsku&&dae0>90?'<span class="badge b-spore">ouer as 3 maande</span>':""}</p>
+    <div class="small">Oudste: ${bs[0].date} (${Math.floor(dae0)} dae)${bs[0].costPer!=null?" · ± "+rand(bs[0].costPer)+" per porsie":""}</div>
+    <input inputmode="numeric" value="1" style="margin-top:8px">
+    <div class="row" style="margin-top:8px"><button data-fa="eet">Eet</button><button class="alt" data-fa="weg">Weggooi</button></div>
+    <div class="row" style="margin-top:8px"><button class="alt" data-fa="opd">Opdateer</button><button class="alt" data-fa="by">Voeg by</button></div>
+    <details style="margin-top:8px"><summary>Gevries en geskiedenis</summary>${bs.map(b=>`<div class="item"><div>${b.qty} porsies · gevries ${b.date}</div></div>`).join("")}
+    ${hist.map(l=>`<div class="small">${TIPE_V[l.t]} ${l.q} · ${l.d}${l.c!=null?" · verlies "+rand(l.c):""}</div>`).join("")}</details></div>`;});
+  $("vk-vries").innerHTML=`<div class="card"><h2>Vrieskas</h2>${msg?`<p><b>${esc(msg)}</b></p>`:""}
+  <p style="font-size:1.2rem;margin:0"><b>${totaal}</b> porsies in totaal</p>
+  <label><input type="checkbox" id="vw" ${waarsku?"checked":""} style="width:auto;min-height:0"> Waarsku as porsies ouer as 3 maande is</label>
+  ${vp?`<p class="small">Totale verlies deur weggooi: ${vp} porsies · ${rand(verlies)}${vonb?" (sommige koste onbekend)":""}</p>`:""}</div>
+  ${grp.join("")||'<div class="card"><p class="small">Die vrieskas is leeg. Gebruik Kook op \'n resep en tik hoeveel porsies in die vrieskas gaan.</p></div>'}
+  <div class="card"><h2>Voeg porsies by</h2><select id="fv-resep"><option value="">Kies resep</option>${rs.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("")}</select>
+  <div class="row" style="margin-top:6px"><input id="fv-aantal" inputmode="numeric" value="1"><button data-fa="nuwe">Voeg by</button></div>
+  <p class="small">Vir klaarmaaltye wat jy gevries het sonder om dit in die program te kook.</p></div>`;
+}
+function vTab(w){
+  $("vk-ing").classList.toggle("hide",w!=="ing");$("vk-vries").classList.toggle("hide",w!=="vries");
+  $("vt-ing").classList.toggle("alt",w!=="ing");$("vt-vries").classList.toggle("alt",w!=="vries");
+  if(w==="vries")laaiVries();
+}
+function vrBind(){
+  $("vt-ing").onclick=()=>vTab("ing");$("vt-vries").onclick=()=>vTab("vries");
+  $("vk-vries").addEventListener("change",e=>{if(e.target.id==="vw"){ls("vrieskasWaarsku",e.target.checked?"1":"0");laaiVries();}});
+  $("vk-vries").addEventListener("click",async e=>{
+    const b=e.target.closest("[data-fa]");if(!b)return;const a=b.dataset.fa;
+    if(a==="nuwe"){const rid=$("fv-resep").value,n=Math.round(pn($("fv-aantal").value)||0);
+      if(!rid||n<1){alert("Kies 'n resep en tik 'n getal.");return;}await voegByVries(rid,n);laaiVries("Bygevoeg: "+n+" porsie(s).");return;}
+    const gr=b.closest(".fgroep"),rid=gr.dataset.rid,n=Math.round(pn(gr.querySelector("input").value)||0);
+    const bs=sorteerFr((await allFr()).filter(x=>x.recipeId===rid&&x.qty>0)),tot=bs.reduce((q,x)=>q+x.qty,0);
+    if(a==="by"){if(n<1){alert("Tik 'n getal.");return;}await voegByVries(rid,n);laaiVries("Bygevoeg: "+n+" porsie(s).");return;}
+    if(a==="opd"){if(n<0){alert("Tik 'n getal.");return;}const diff=n-tot;
+      if(diff<0)neem(bs,-diff,"opdateer");else if(diff>0){const l=bs[bs.length-1];l.qty+=diff;(l.log=l.log||[]).push({t:"opdateer",q:diff,d:vandag(),c:null});l._k=1;}
+      await bewaarFr(bs);laaiVries("Opgedateer: nou "+n+" porsie(s).");return;}
+    if(n<1||n>tot){alert("Tik 'n getal tussen 1 en "+tot+".");return;}
+    if(a==="eet"){neem(bs,n,"eet");await bewaarFr(bs);laaiVries("Geëet: "+n+" porsie(s).");}
+    else if(a==="weg"){if(!confirm("Gooi "+n+" porsie(s) weg?"))return;const r=neem(bs,n,"weggooi");await bewaarFr(bs);
+      laaiVries("Weggegooi: "+n+" porsie(s). Verlies: "+(r.c||!r.onb?rand(r.c):"koste onbekend")+(r.onb&&r.c?" (sommige koste onbekend)":"")+".");}
+  });
+}
+
+/* ---------- Kalender ---------- */
+const allPe=()=>tx("readonly",s=>s.getAll(),"people"),putPe=x=>tx("readwrite",s=>s.put(x),"people"),delPe=id=>tx("readwrite",s=>s.delete(id),"people");
+const allPl=()=>tx("readonly",s=>s.getAll(),"plan"),putPl=x=>tx("readwrite",s=>s.put(x),"plan"),delPl=id=>tx("readwrite",s=>s.delete(id),"plan"),getPl=id=>tx("readonly",s=>s.get(id),"plan");
+const SLOTS=[["ontbyt","Ontbyt"],["middagete","Middagete"],["aandete","Aandete"],["versnapering","Versnapering"]];
+const DAE=["Sondag","Maandag","Dinsdag","Woensdag","Donderdag","Vrydag","Saterdag"],MND=["Jan","Feb","Mrt","Apr","Mei","Jun","Jul","Aug","Sep","Okt","Nov","Des"];
+const dIso=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10),dObj=t=>new Date(t+"T12:00:00");
+const maandag=t=>{const d=dObj(t);d.setDate(d.getDate()-((d.getDay()+6)%7));return dIso(d);};
+const plusDae=(t,n)=>{const d=dObj(t);d.setDate(d.getDate()+n);return dIso(d);};
+const dagTxt=t=>{const d=dObj(t);return DAE[d.getDay()]+" "+d.getDate()+" "+MND[d.getMonth()];};
+let KW=null,KF=null,K={rs:{},plan:[],people:[],fr:[],meals:{}},PLAN_LINK=null,RTGO=null;
+async function planMark(id,status,mealId){const e=await getPl(id);if(!e)return;e.status=status;if(mealId)e.mealId=mealId;e.updatedAt=new Date().toISOString();await putPl(e);}
+async function kalLaai(){
+  await rcLaai();
+  const rs={};(await allRe()).forEach(r=>rs[r.id]=r);const me={};(await allMe()).forEach(m=>me[m.id]=m);
+  K={rs,plan:await allPl(),people:(await allPe()).sort((x,y)=>A(x.name,y.name)),fr:await allFr(),meals:me};
+}
+async function kalInit(){KW=KW||maandag(vandag());await kalLaai();kalRender();}
+function kalEntry(e){
+  const r=K.rs[e.recipeId],pe=K.people.filter(p=>e.dinerIds.includes(p.id)),av=pe.filter(p=>p.avoidsGluten);
+  const fb=sorteerFr(K.fr.filter(b=>b.recipeId===e.recipeId&&b.qty>0));
+  let c=null,ct="";
+  if(e.status==="oorgeslaan")ct="oorgeslaan";
+  else if(e.source==="vrieskas"){const cp=fb.length&&fb[0].costPer!=null?fb[0].costPer:null;if(cp!=null){c=cp*e.servings;ct="± "+rand(c)+" (reeds gekook)";}else ct="koste onbekend";}
+  else if(e.status==="gekook"&&e.mealId&&K.meals[e.mealId]){const m=K.meals[e.mealId];c=m.costCents/m.servings*e.servings;ct=rand(c)+" (vasgelê)";}
+  else if(r){const x=rekenResep(r,e.servings/r.servings);if(!x.onvol){c=x.c;ct="± "+rand(c)+" (skatting)";}else ct="koste onvolledig";}
+  else ct="koste onbekend";
+  let g=r?rekenResep(r,1).gluten:"onbekend";
+  if(e.source==="vrieskas"&&fb.length)g=GL_ORDE.find(x=>fb.some(b=>b.gluten===x))||g;
+  const flag=!!av.length&&g!=="geen"&&e.status!=="oorgeslaan",vars=Object.values(K.rs).filter(v=>v.variantOf===e.recipeId);
+  const gk=g==="bevat"?"bevat":g==="spore"?"spore":"onbekend",bt=e.status==="gekook"?(e.source==="vrieskas"?"Geëet":"Gekook"):e.status==="oorgeslaan"?"Oorgeslaan":"";
+  const kn=(a,t,alt=true)=>`<button ${alt?'class="alt" ':""}data-ka="${a}" data-id="${esc(e.id)}" style="min-height:36px;padding:2px 10px">${t}</button>`;
+  const html=`<div style="border-bottom:1px solid var(--line);padding:8px 0"><b>${esc(e.name)}</b> ${bt?`<span class="badge b-geen" style="font-size:.75rem">${bt}</span>`:""}
+   <div class="small">${e.servings} porsies · ${e.source==="vrieskas"?"uit die vrieskas":"kook"} · ${esc(pe.map(p=>p.name).join(", ")||"geen mense gekies")}</div>
+   <div class="small">${ct}</div>${e.note?`<div class="small">${esc(e.note)}</div>`:""}
+   ${flag?`<div style="margin:4px 0"><span class="badge b-${gk}">🌾 ${g==="bevat"?"Bevat gluten":g==="spore"?"Kan spore bevat":"Gluten onbekend"}: ${esc(av.map(p=>p.name).join(", "))}</span></div>${e.status==="beplan"?vars.map(v=>`<button data-ka="variant" data-id="${esc(e.id)}" data-vid="${esc(v.id)}" style="min-height:36px;padding:2px 10px;margin:2px 4px 2px 0">Gebruik: ${esc(v.name)}</button>`).join(""):""}`:""}
+   <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${e.status==="beplan"?(e.source==="vrieskas"?kn("eet","Eet uit vrieskas",false):kn("kook","Kook",false))+kn("oor","Slaan oor"):kn("herstel","Herstel")}${kn("wysig","Wysig")}${kn("vee","Vee uit")}</div></div>`;
+  return{html,c,flag};
+}
+function kalRender(){
+  const wk=Array.from({length:7},(_,i)=>plusDae(KW,i)),pl=K.plan.filter(e=>wk.includes(e.date));
+  let wkTot=0,vlae=0;
+  const dae=wk.map(dt=>{let dTot=0;
+    const sl=SLOTS.map(([sk,sn])=>`<div style="margin:10px 0"><b>${sn}</b>${pl.filter(e=>e.date===dt&&e.slot===sk).map(e=>{const x=kalEntry(e);dTot+=x.c||0;if(x.flag)vlae++;return x.html;}).join("")}
+      <button class="alt" data-ka="nuut" data-d="${dt}" data-s="${sk}" style="min-height:36px;padding:2px 10px;margin-top:4px">+ Voeg by</button></div>`).join("");
+    wkTot+=dTot;
+    return `<div class="card" ${dt===vandag()?'style="border-color:var(--main)"':""}><h2>${dagTxt(dt)}</h2>${sl}<div class="small">Dag-koste (skatting): ${rand(dTot)}</div></div>`;}).join("");
+  $("kal").innerHTML=`<div id="kform"></div><div class="card"><h2>Kalender</h2>
+  <div class="row"><button class="alt" data-ka="vorige">‹ Vorige</button><button class="alt" data-ka="vandag">Vandag</button><button class="alt" data-ka="volgende">Volgende ›</button></div>
+  <p style="margin:8px 0 0"><b>${dagTxt(wk[0])} tot ${dagTxt(wk[6])}</b></p><div class="small">Week-koste (skatting, net vir interessantheid): ${rand(wkTot)}</div>
+  ${vlae?`<p style="margin:6px 0 0"><span class="badge b-bevat">🌾 ${vlae} maaltyd${vlae>1?"e":""} met gluten vir iemand wat dit vermy</span></p>`:""}</div>
+  ${dae}
+  <div class="card"><h2>Mense</h2>${K.people.length?K.people.map(p=>`<div class="item"><div style="flex:1"><b>${esc(p.name)}</b></div><label style="margin:0"><input type="checkbox" data-pa="gl" data-id="${esc(p.id)}" ${p.avoidsGluten?"checked":""} style="width:auto;min-height:0"> Vermy gluten</label><button class="alt" data-pa="vee" data-id="${esc(p.id)}" style="min-height:36px;padding:2px 10px">Vee uit</button></div>`).join(""):'<p class="small">Nog geen mense nie. Voeg jouself by en merk wie gluten vermy, dan waarsku die kalender.</p>'}
+  <div class="row" style="margin-top:8px"><input id="pe-naam" placeholder="Naam"><button data-pa="nuut" style="flex:0 0 auto">Voeg by</button></div>
+  <label><input type="checkbox" id="pe-gl" style="width:auto;min-height:0"> Vermy gluten</label></div>`;
+}
+function kalForm(){
+  const f=KF,r=K.rs[f.recipeId],av=K.fr.filter(b=>b.recipeId===f.recipeId&&b.qty>0).reduce((a,b)=>a+b.qty,0);
+  const q=nf(f.q||"").split(/\s+/).filter(Boolean),fv=id=>K.fr.filter(b=>b.recipeId===id&&b.qty>0).reduce((a,b)=>a+b.qty,0);
+  const lys=Object.values(K.rs).filter(x=>q.every(t=>nf(x.name).includes(t))).sort((x,y)=>(fv(y.id)>0)-(fv(x.id)>0)||A(x.name,y.name));
+  $("kform").innerHTML=`<div class="card" style="border-color:var(--main)"><h2>${f.id?"Wysig maaltyd":"Voeg maaltyd by"}</h2>
+  <label for="kf-dt">Datum</label><input type="date" id="kf-dt" value="${f.date}">
+  <label for="kf-sl">Maaltyd</label><select id="kf-sl">${SLOTS.map(([k,n])=>`<option value="${k}" ${k===f.slot?"selected":""}>${n}</option>`).join("")}</select>
+  <label>Resep ${r?"· gekies: <b>"+esc(r.name)+"</b>":""}</label><input id="kf-q" type="search" placeholder="Soek resep…" value="${esc(f.q||"")}" autocomplete="off">
+  <div id="kf-lys" style="max-height:240px;overflow:auto;margin-top:6px">${lys.map(x=>`<div class="item"><div style="flex:1"><b>${esc(x.name)}</b><div class="small">${x.servings} porsies${fv(x.id)?" · vrieskas: "+fv(x.id):""}</div></div><button data-ka="kies" data-id="${esc(x.id)}" style="min-height:36px;padding:2px 10px">Kies</button></div>`).join("")||'<p class="small">Geen resepte nie.</p>'}</div>
+  <label for="kf-por">Porsies</label><input id="kf-por" inputmode="decimal" value="${String(f.servings).replace(".",",")}">
+  <label><input type="radio" name="kf-bron" value="kook" ${f.source==="kook"?"checked":""} style="width:auto;min-height:0"> Kook</label>
+  <label><input type="radio" name="kf-bron" value="vrieskas" ${f.source==="vrieskas"?"checked":""} style="width:auto;min-height:0"> Uit die vrieskas (${av} beskikbaar)</label>
+  <label>Wie eet</label>${K.people.length?K.people.map(p=>`<label><input type="checkbox" data-kd="${esc(p.id)}" ${f.dinerIds.includes(p.id)?"checked":""} style="width:auto;min-height:0"> ${esc(p.name)}${p.avoidsGluten?" 🌾 vermy gluten":""}</label>`).join(""):'<p class="small">Voeg mense by onder aan die bladsy.</p>'}
+  <label for="kf-nota">Nota</label><input id="kf-nota" value="${esc(f.note||"")}">
+  <div class="row" style="margin-top:10px"><button data-ka="fbewaar">Stoor</button><button class="alt" data-ka="fkans">Kanselleer</button></div></div>`;
+  $("kform").scrollIntoView({behavior:"smooth",block:"start"});
+}
+function kalBind(){
+  const k=$("kal");
+  k.addEventListener("input",e=>{const t=e.target;if(!KF)return;
+    if(t.id==="kf-por")KF.servings=pn(t.value)||0;else if(t.id==="kf-nota")KF.note=t.value;else if(t.id==="kf-dt")KF.date=t.value;
+    else if(t.id==="kf-q"){KF.q=t.value;const q=nf(t.value).split(/\s+/).filter(Boolean);
+      document.querySelectorAll("#kf-lys .item").forEach(r=>{r.style.display=q.every(w=>nf(r.textContent).includes(w))?"":"none";});}});
+  k.addEventListener("change",e=>{const t=e.target;
+    if(t.dataset.pa==="gl"){(async()=>{const x=K.people.find(p=>p.id===t.dataset.id);x.avoidsGluten=t.checked;await putPe(x);kalRender();})();return;}
+    if(!KF)return;
+    if(t.id==="kf-sl")KF.slot=t.value;
+    else if(t.name==="kf-bron"){KF.source=t.value;KF.servings=t.value==="vrieskas"?Math.max(1,KF.dinerIds.length):(K.rs[KF.recipeId]?K.rs[KF.recipeId].servings:1);$("kf-por").value=String(KF.servings);}
+    else if(t.dataset.kd){KF.dinerIds=t.checked?[...new Set([...KF.dinerIds,t.dataset.kd])]:KF.dinerIds.filter(x=>x!==t.dataset.kd);
+      if(KF.source==="vrieskas"){KF.servings=Math.max(1,KF.dinerIds.length);$("kf-por").value=String(KF.servings);}}});
+  k.addEventListener("click",async ev=>{
+    const pa=ev.target.closest("[data-pa]");
+    if(pa&&pa.dataset.pa==="nuut"){const n=$("pe-naam").value.trim();if(!n){alert("Tik 'n naam.");return;}
+      await putPe({id:"P"+Date.now()+Math.random().toString(36).slice(2,5),name:n,avoidsGluten:$("pe-gl").checked});await kalLaai();kalRender();return;}
+    if(pa&&pa.dataset.pa==="vee"){if(confirm("Vee hierdie persoon uit?")){await delPe(pa.dataset.id);await kalLaai();kalRender();}return;}
+    const b=ev.target.closest("[data-ka]");if(!b)return;const a=b.dataset.ka,id=b.dataset.id,e=K.plan.find(x=>x.id===id);
+    if(a==="vorige"){KW=plusDae(KW,-7);kalRender();}
+    else if(a==="volgende"){KW=plusDae(KW,7);kalRender();}
+    else if(a==="vandag"){KW=maandag(vandag());kalRender();}
+    else if(a==="nuut"){KF={id:null,date:b.dataset.d,slot:b.dataset.s,recipeId:"",name:"",servings:1,source:"kook",dinerIds:K.people.map(p=>p.id),note:"",q:""};kalForm();}
+    else if(a==="wysig"){KF={...e,dinerIds:[...e.dinerIds],q:""};kalForm();}
+    else if(a==="kies"){const r=K.rs[id];KF.recipeId=id;KF.name=r.name;KF.servings=KF.source==="vrieskas"?Math.max(1,KF.dinerIds.length):r.servings;kalForm();}
+    else if(a==="fkans"){KF=null;$("kform").innerHTML="";}
+    else if(a==="fbewaar"){
+      if(!KF.recipeId){alert("Kies 'n resep.");return;}
+      if(!/^\d{4}-\d\d-\d\d$/.test(KF.date)){alert("Kies 'n datum.");return;}
+      if(!(KF.servings>0)){alert("Tik die aantal porsies.");return;}
+      const av=K.fr.filter(x=>x.recipeId===KF.recipeId&&x.qty>0).reduce((q,x)=>q+x.qty,0);
+      if(KF.source==="vrieskas"&&KF.servings>av&&!confirm("Net "+av+" porsie(s) in die vrieskas. Voeg tog by?"))return;
+      const r=K.rs[KF.recipeId];
+      await putPl({id:KF.id||"E"+Date.now()+Math.random().toString(36).slice(2,5),date:KF.date,slot:KF.slot,recipeId:KF.recipeId,name:r?r.name:KF.name,servings:KF.servings,dinerIds:KF.dinerIds,source:KF.source,status:KF.status||"beplan",mealId:KF.mealId||"",note:KF.note||"",updatedAt:new Date().toISOString()});
+      KW=maandag(KF.date);KF=null;await kalLaai();kalRender();}
+    else if(a==="kook"){PLAN_LINK=id;RTGO={id:e.recipeId,por:e.servings};nav("resepte");}
+    else if(a==="eet"){const bs=sorteerFr((await allFr()).filter(x=>x.recipeId===e.recipeId&&x.qty>0)),tot=bs.reduce((q,x)=>q+x.qty,0);
+      if(tot<e.servings&&!confirm("Net "+tot+" porsie(s) in die vrieskas. Eet tog?"))return;
+      neem(bs,Math.min(e.servings,tot),"eet");await bewaarFr(bs);await planMark(id,"gekook");await kalLaai();kalRender();}
+    else if(a==="oor"){await planMark(id,"oorgeslaan");await kalLaai();kalRender();}
+    else if(a==="herstel"){await planMark(id,"beplan");await kalLaai();kalRender();}
+    else if(a==="vee"){if(confirm("Vee hierdie maaltyd uit die kalender?")){await delPl(id);await kalLaai();kalRender();}}
+    else if(a==="variant"){const v=K.rs[b.dataset.vid];e.recipeId=v.id;e.name=v.name;e.updatedAt=new Date().toISOString();await putPl(e);await kalLaai();kalRender();}
   });
 }
 
@@ -755,16 +956,20 @@ function skoonRug(d){
   d.prices=d.prices.filter(e=>e&&/^[\w-]+$/.test(e.id)&&typeof e.productId==="string"&&typeof e.storeId==="string"&&U.includes(e.packUnit)&&ok(e.priceCents)&&ok(e.packSize)&&/^\d{4}-\d\d-\d\d$/.test(e.date));
   d.prices.forEach(e=>{e.multi=Math.max(1,Math.round(+e.multi||1));e.qty=Math.max(0,Math.round(+e.qty||0));e.branch=String(e.branch||"");});
   d.stock=d.stock.filter(m=>m&&/^[\w-]+$/.test(m.id)&&typeof m.productId==="string"&&Number.isFinite(m.qty)&&(m.kind==="g"||m.kind==="stuk")&&["koop","gebruik","afval","regstelling"].includes(m.type)&&/^\d{4}-\d\d-\d\d$/.test(m.date));
-  d.recipes=d.recipes.filter(r=>r&&/^[\w-]+$/.test(r.id)&&typeof r.name==="string"&&Array.isArray(r.lines)).map(r=>({...r,servings:Math.max(1,+r.servings||1),steps:String(r.steps||""),lines:r.lines.map((l,i)=>({id:"L"+i,pid:l.pid?String(l.pid):null,g:Math.max(0,+l.g||0),opt:!!l.opt,free:!!l.free,name:String(l.name||""),note:String(l.note||"")}))}));
-  d.meals=d.meals.filter(m=>m&&/^[\w-]+$/.test(m.id)&&typeof m.recipeId==="string"&&/^\d{4}-\d\d-\d\d$/.test(m.date)&&Number.isFinite(m.costCents)).map(m=>({id:m.id,recipeId:m.recipeId,name:String(m.name||""),date:m.date,servings:+m.servings||1,costCents:m.costCents,incomplete:!!m.incomplete,est:!!m.est}));
+  d.recipes=d.recipes.filter(r=>r&&/^[\w-]+$/.test(r.id)&&typeof r.name==="string"&&Array.isArray(r.lines)).map(r=>({...r,servings:Math.max(1,+r.servings||1),steps:String(r.steps||""),variantOf:r.variantOf?String(r.variantOf):null,lines:r.lines.map((l,i)=>({id:"L"+i,pid:l.pid?String(l.pid):null,g:Math.max(0,+l.g||0),opt:!!l.opt,free:!!l.free,name:String(l.name||""),note:String(l.note||"")}))}));
+  d.meals=d.meals.filter(m=>m&&/^[\w-]+$/.test(m.id)&&typeof m.recipeId==="string"&&/^\d{4}-\d\d-\d\d$/.test(m.date)&&Number.isFinite(m.costCents)).map(m=>({id:m.id,recipeId:m.recipeId,name:String(m.name||""),date:m.date,servings:+m.servings||1,costCents:m.costCents,incomplete:!!m.incomplete,est:!!m.est,gluten:STATUS[m.gluten]?m.gluten:null,eaten:+m.eaten||0}));
+  d.freezer=d.freezer.filter(b=>b&&/^[\w-]+$/.test(b.id)&&typeof b.recipeId==="string"&&typeof b.name==="string"&&/^\d{4}-\d\d-\d\d$/.test(b.date)&&Number.isFinite(b.qty)&&b.qty>=0).map(b=>({id:b.id,recipeId:b.recipeId,name:b.name,date:b.date,qty:b.qty,costPer:Number.isFinite(b.costPer)?b.costPer:null,incomplete:!!b.incomplete,gluten:STATUS[b.gluten]?b.gluten:"onbekend",mealId:String(b.mealId||""),updatedAt:String(b.updatedAt||""),
+    log:(Array.isArray(b.log)?b.log:[]).filter(l=>l&&["eet","weggooi","opdateer","voeg"].includes(l.t)&&Number.isFinite(l.q)&&/^\d{4}-\d\d-\d\d$/.test(l.d)).map(l=>({t:l.t,q:l.q,d:l.d,c:Number.isFinite(l.c)?l.c:null}))}));
+  d.people=d.people.filter(x=>x&&/^[\w-]+$/.test(x.id)&&typeof x.name==="string").map(x=>({id:x.id,name:x.name,avoidsGluten:!!x.avoidsGluten}));
+  d.plan=d.plan.filter(x=>x&&/^[\w-]+$/.test(x.id)&&/^\d{4}-\d\d-\d\d$/.test(x.date)&&["ontbyt","middagete","aandete","versnapering"].includes(x.slot)&&typeof x.recipeId==="string"&&Number.isFinite(x.servings)).map(x=>({id:x.id,date:x.date,slot:x.slot,recipeId:x.recipeId,name:String(x.name||""),servings:x.servings,dinerIds:(Array.isArray(x.dinerIds)?x.dinerIds:[]).map(String),source:x.source==="vrieskas"?"vrieskas":"kook",status:["beplan","gekook","oorgeslaan"].includes(x.status)?x.status:"beplan",mealId:String(x.mealId||""),note:String(x.note||""),updatedAt:String(x.updatedAt||"")}));
 }
 async function leesRugsteun(f){
   try{
     const d=JSON.parse(await f.text());
     if(!d||!Array.isArray(d.products)||typeof d.schemaVersion!=="number")throw new Error("Dit is nie 'n rugsteun van hierdie program nie.");
-    if(d.schemaVersion>4)throw new Error("Hierdie rugsteun kom van 'n nuwer weergawe van die program.");
+    if(d.schemaVersion>6)throw new Error("Hierdie rugsteun kom van 'n nuwer weergawe van die program.");
     if(d.products.some(p=>!p||typeof p.id!=="string"||typeof p.name!=="string"))throw new Error("Die lêer is beskadig.");
-    d.prices=Array.isArray(d.prices)?d.prices:[];d.stock=Array.isArray(d.stock)?d.stock:[];d.recipes=Array.isArray(d.recipes)?d.recipes:[];d.meals=Array.isArray(d.meals)?d.meals:[];skoonRug(d);
+    d.prices=Array.isArray(d.prices)?d.prices:[];d.stock=Array.isArray(d.stock)?d.stock:[];d.recipes=Array.isArray(d.recipes)?d.recipes:[];d.meals=Array.isArray(d.meals)?d.meals:[];d.freezer=Array.isArray(d.freezer)?d.freezer:[];d.people=Array.isArray(d.people)?d.people:[];d.plan=Array.isArray(d.plan)?d.plan:[];skoonRug(d);
     $("inv").innerHTML=`<p class="small">${d.products.length} produkte en ${d.prices.length} pryse, gemaak op ${esc((d.exportedAt||"onbekend").slice(0,10))}.</p>
       <div class="row"><button id="inv-saam">Voeg saam</button><button class="alt" id="inv-vervang">Vervang alles</button></div>
       <p class="small">Voeg saam: nuwe items kom by, en by dieselfde item wen die nuutste wysiging. Vervang alles: jou huidige data word eers as rugsteun afgelaai en dan uitgevee.</p>`;
@@ -776,17 +981,20 @@ async function leesRugsteun(f){
       const bs=new Set((await allSt()).map(m=>m.id));await bulkPut(d.stock.filter(m=>!bs.has(m.id)),"stock");
       const br2=new Map((await allRe()).map(r=>[r.id,r])),bm2=new Set((await allMe()).map(m=>m.id));
       await bulkPut(d.recipes.filter(r=>{const o=br2.get(r.id);return !o||(r.updatedAt||"")>(o.updatedAt||"");}),"recipes");await bulkPut(d.meals.filter(m=>!bm2.has(m.id)),"meals");
+      const bf=new Map((await allFr()).map(x=>[x.id,x]));await bulkPut(d.freezer.filter(x=>{const o=bf.get(x.id);return !o||(x.updatedAt||"")>(o.updatedAt||"");}),"freezer");
+      const bpe=new Set((await allPe()).map(x=>x.id)),bpl=new Map((await allPl()).map(x=>[x.id,x]));
+      await bulkPut(d.people.filter(x=>!bpe.has(x.id)),"people");await bulkPut(d.plan.filter(x=>{const o=bpl.get(x.id);return !o||(x.updatedAt||"")>(o.updatedAt||"");}),"plan");
       $("inv").innerHTML=`<p class="small"><b>Klaar.</b> ${np.length} produkte en ${nr.length} pryse bygevoeg of opgedateer.</p>`;laaiLys();laaiHerinner();};
     $("inv-vervang").onclick=async()=>{
       if(!confirm("Alles op hierdie foon word vervang. Jou huidige data word eers as rugsteun afgelaai. Gaan voort?"))return;
-      await uitvoer();await tx("readwrite",s=>s.clear());await tx("readwrite",s=>s.clear(),"prices");await tx("readwrite",s=>s.clear(),"stock");await tx("readwrite",s=>s.clear(),"recipes");await tx("readwrite",s=>s.clear(),"meals");
-      await bulkPut(d.products,"products");await bulkPut(d.prices,"prices");await bulkPut(d.stock,"stock");await bulkPut(d.recipes,"recipes");await bulkPut(d.meals,"meals");
+      await uitvoer();await tx("readwrite",s=>s.clear());await tx("readwrite",s=>s.clear(),"prices");await tx("readwrite",s=>s.clear(),"stock");await tx("readwrite",s=>s.clear(),"recipes");await tx("readwrite",s=>s.clear(),"meals");await tx("readwrite",s=>s.clear(),"freezer");await tx("readwrite",s=>s.clear(),"people");await tx("readwrite",s=>s.clear(),"plan");
+      await bulkPut(d.products,"products");await bulkPut(d.prices,"prices");await bulkPut(d.stock,"stock");await bulkPut(d.recipes,"recipes");await bulkPut(d.meals,"meals");await bulkPut(d.freezer,"freezer");await bulkPut(d.people,"people");await bulkPut(d.plan,"plan");
       $("inv").innerHTML=`<p class="small"><b>Klaar.</b> ${d.products.length} produkte en ${d.prices.length} pryse ingelees.</p>`;laaiLys();laaiHerinner();};
   }catch(err){$("inv").innerHTML='<p class="small"><b>Kon nie invoer nie:</b> '+esc(err.message)+"</p>";}
 }
 
 async function uitvoer(){
-  const data={schemaVersion:4,exportedAt:new Date().toISOString(),products:await allP(),prices:await allPr(),stock:await allSt(),recipes:await allRe(),meals:await allMe()};
+  const data={schemaVersion:6,exportedAt:new Date().toISOString(),products:await allP(),prices:await allPr(),stock:await allSt(),recipes:await allRe(),meals:await allMe(),freezer:await allFr(),people:await allPe(),plan:await allPl()};
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:"application/json"}));
   a.download="maaltyd-rugsteun-"+new Date().toISOString().slice(0,10)+".json";a.click();ls("laasteRugsteun",vandag());laaiHerinner();
@@ -796,11 +1004,12 @@ async function uitvoer(){
 function nav(v){
   if(v==="nuut"){nav("skan");$("v-nuut").classList.remove("hide");vulLyste();$("n-naam").scrollIntoView({behavior:"smooth",block:"start"});return;}
   if(v!=="skan")stop();
-  ["skan","pantry","voorraad","resepte","nuut"].forEach(x=>$("v-"+x).classList.toggle("hide",x!==v));
+  ["skan","pantry","voorraad","resepte","kalender","nuut"].forEach(x=>$("v-"+x).classList.toggle("hide",x!==v));
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
   if(v==="pantry")laaiLys();
   if(v==="voorraad")laaiVrd();
   if(v==="resepte")rtInit();
+  if(v==="kalender")kalInit();
   if(v==="nuut")vulLyste();
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>nav(b.dataset.v));
@@ -826,9 +1035,9 @@ $("b-sg").onclick=()=>{const v=$("b-groep").value.trim();if(!v){alert("Tik 'n gr
 $("b-sk").onclick=()=>{const v=$("b-kat").value.trim();if(!v){alert("Tik 'n kategorie.");return;}bondel(p=>{p.category=v;});};
 $("b-ster").onclick=()=>bondel(p=>{p.starred=true;});
 $("b-nster").onclick=()=>bondel(p=>{p.starred=false;});
-$("b-snuis").onclick=()=>{if(sel.size&&confirm("Skuif "+sel.size+" produkte na die snuisterykas?"))bondel(p=>{p.deleted=true;p.deletedAt=new Date().toISOStaring();});else if(!sel.size)alert("Kies eers produkte.");};
+$("b-snuis").onclick=()=>{if(sel.size&&confirm("Skuif "+sel.size+" produkte na die snuisterykas?"))bondel(p=>{p.deleted=true;p.deletedAt=new Date().toISOString();});else if(!sel.size)alert("Kies eers produkte.");};
 $("b-ontdoen").onclick=async()=>{if(!undo)return;await bulkPut(undo,"products");undo=null;$("b-ontdoen").classList.add("hide");await laaiLys();};
-$("vq").oninput=renderVrd;rtBind();
+$("vq").oninput=renderVrd;rtBind();vrBind();kalBind();
 const vklik=async e=>{const b=e.target.closest("[data-open]");if(b){nav("skan");wys(await getP(b.dataset.open));}};
 $("vkoop").onclick=vklik;$("vlys").onclick=vklik;
 $("invoer").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)leesRugsteun(f);};
