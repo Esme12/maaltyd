@@ -32,13 +32,13 @@ table{width:100%;border-collapse:collapse}td{padding:6px 0;border-bottom:1px sol
 video{width:100%;border-radius:8px;background:#000}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line)}
 nav button{flex:1;border-radius:0;background:transparent;color:var(--ink);border-bottom:3px solid transparent}
-nav button.on{border-bottom-color:var(--main);font-weight:bold}nav button{padding:12px 2px;font-size:.82rem}
+nav button.on{border-bottom-color:var(--main);font-weight:bold}nav button{padding:12px 1px;font-size:.72rem}
 .item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
 .hide{display:none}
 </style>
 </head>
 <body>
-<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 5: kalender</div></header>
+<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 6: inkopielys</div></header>
 <main>
 <div id="herinner"></div>
 
@@ -82,6 +82,7 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}nav button{paddin
   <div class="card"><h2>In die koskas</h2><input id="vq" type="search" placeholder="Soek in koskas…" autocomplete="off"><div id="vlys" style="margin-top:8px"></div></div></div><div id="vk-vries" class="hide"></div></section>
 <section id="v-resepte" class="hide"><div id="rt"></div></section>
 <section id="v-kalender" class="hide"><div id="kal"></div></section>
+<section id="v-inkope" class="hide"><div id="ink"></div></section>
 <section id="v-nuut" class="hide"><div class="card"><h2>Voeg produk handmatig by</h2>
   <p class="small">Net die naam is nodig. Die res kan jy later aanvul.</p>
   <form id="vorm" onsubmit="return false">
@@ -103,7 +104,7 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}nav button{paddin
   <button class="alt full" id="btnHandKans" type="button" style="margin-top:8px">Kanselleer</button></form></div></section>
 <datalist id="kat-lys"></datalist><datalist id="grp-lys"></datalist>
 </main>
-<nav><button class="on" data-v="skan">Skandeer</button><button data-v="pantry">Produkte</button><button data-v="voorraad">Koskas</button><button data-v="resepte">Resepte</button><button data-v="kalender">Kalender</button></nav>
+<nav><button class="on" data-v="skan">Skandeer</button><button data-v="pantry">Produkte</button><button data-v="voorraad">Koskas</button><button data-v="resepte">Resepte</button><button data-v="kalender">Kalender</button><button data-v="inkope">Inkope</button></nav>
 
 <script>
 "use strict";
@@ -866,6 +867,113 @@ function kalBind(){
   });
 }
 
+/* ---------- Inkopielys ---------- */
+let KL={mode:"week",base:null,groep:"kat"},IK=null;
+const inkO=()=>{try{return JSON.parse(ls("maaltydInk")||"{}");}catch(e){return{};}};
+const inkS=o=>ls("maaltydInk",JSON.stringify(o));
+function inkReeks(){
+  const b=dObj(KL.base);
+  if(KL.mode==="week"){const s0=maandag(KL.base);return[s0,plusDae(s0,6)];}
+  return[dIso(new Date(b.getFullYear(),b.getMonth(),1)),dIso(new Date(b.getFullYear(),b.getMonth()+1,0))];
+}
+function perWinkelStore(es){const m={};nuutste(es).forEach(e=>{if(!m[e.storeId])m[e.storeId]=e;});return Object.values(m);}
+async function inkInit(){KL.base=KL.base||vandag();await inkBou();inkRender();}
+async function inkBou(){
+  await rcLaai();const[d0,d1]=inkReeks(),rs={};
+  (await allRe()).forEach(r=>rs[r.id]=r);
+  const pl=(await allPl()).filter(e=>e.date>=d0&&e.date<=d1),need={},prob=[];let n=0;
+  for(const e of pl){
+    if(e.status!=="beplan"||e.source!=="kook")continue;n++;
+    const r=rs[e.recipeId];if(!r){prob.push(e.name+": die resep bestaan nie meer nie");continue;}
+    const f=e.servings/r.servings;
+    for(const l of r.lines){if(l.free)continue;const p=RC.P[l.pid];
+      if(!p||p.deleted){prob.push(r.name+": '"+(l.name||"bestanddeel")+"' het nie 'n produk nie");continue;}
+      const o=need[p.id]||(need[p.id]={g:0,rec:new Set()});o.g+=l.g*f;o.rec.add(r.name);}
+  }
+  const items=[];
+  for(const p of RC.list){
+    const o=need[p.id];let have=0,gewig=false;
+    (RC.ST[p.id]||[]).forEach(m=>{const w=gpu(p,m.kind);if(w)have+=m.qty*w;else gewig=true;});
+    const mn=p.minStock,mw=mn?gpu(p,mn.kind):null,minG=mw?mn.qty*mw:0,needG=o?o.g:0,buy=Math.max(0,needG+minG-have);
+    if(buy<=1e-6)continue;
+    const opts=[];
+    for(const e of perWinkelStore(RC.PR[p.id]||[])){
+      const w=e.packUnit==="stuk"?gpu(p,"stuk"):FAK[e.packUnit];if(!w)continue;
+      const pk=Math.ceil(buy/((e.multi||1)*e.packSize*w)-1e-9);opts.push({e,pk,cost:pk*e.priceCents,u:eenh(e)});
+    }
+    opts.sort((a,b)=>a.cost-b.cost);
+    let alt=null;const grp=(p.group||"").trim().toLowerCase();
+    if(grp&&opts.length){const kind=opts[0].u.kind,best=Math.min(...opts.map(x=>x.u.cents));
+      for(const q of RC.list){if(q.id===p.id||(q.group||"").trim().toLowerCase()!==grp)continue;
+        for(const e of perWinkelStore(RC.PR[q.id]||[])){const u=eenh(e);if(u.kind===kind&&u.cents<best*0.95&&(!alt||u.cents<alt.u.cents))alt={q,e,u};}}}
+    items.push({p,needG,have,buy,rec:o?[...o.rec]:[],weer:!!mn&&have-needG<minG-1e-6,opts,alt,gewig});
+  }
+  IK={items,prob,n,d0,d1};
+}
+function inkGroepe(){
+  const o=inkO(),opt=o.opt||{},st=o.store||{};
+  const items=IK.items.filter(i=>!(opt.gl&&["bevat","spore"].includes(effStatus(i.p))));
+  const kies=i=>i.opts.find(x=>x.e.storeId===st[i.p.id])||i.opts[0]||null;
+  const rye=items.map(i=>({i,k:kies(i)}));
+  let g={};
+  if(KL.groep==="winkel")rye.forEach(r=>{const t=r.k?wNaam(r.k.e.storeId):"Geen prys";(g[t]=g[t]||[]).push(r);});
+  else rye.forEach(r=>{const t=r.i.p.category||"Sonder kategorie";(g[t]=g[t]||[]).push(r);});
+  const orde=KL.groep==="winkel"?Object.keys(g).sort((a,b)=>a==="Geen prys"?1:b==="Geen prys"?-1:A(a,b)):Object.keys(g).sort((a,b)=>{const x=KATS.indexOf(a),y=KATS.indexOf(b);return (x<0?99:x)-(y<0?99:y)||A(a,b);});
+  return{groepe:orde.map(t=>({t,r:g[t].sort((a,b)=>A(a.i.p.name,b.i.p.name))})),rye};
+}
+function inkRender(){
+  const o=inkO(),opt=o.opt||{},tick=o.tick||{},st=o.store||{},sl=IK.d0+"|"+IK.d1+"|",{groepe,rye}=inkGroepe();
+  const tot={};let sonder=0,gt=0;
+  rye.forEach(r=>{if(r.k){const n=wNaam(r.k.e.storeId);tot[n]=(tot[n]||0)+r.k.cost;gt+=r.k.cost;}else sonder++;});
+  const rij=({i,k})=>{const p=i.p,gl=effStatus(p),key=sl+p.id;
+    return `<div class="item" style="align-items:flex-start"><input type="checkbox" data-ik="${esc(key)}" ${tick[key]?"checked":""} style="width:28px;flex:0 0 28px;min-height:28px;margin-top:4px">
+    <div style="flex:1;min-width:0;${tick[key]?"opacity:.55;text-decoration:line-through":""}"><b>${esc(p.name)}</b> ${gl==="bevat"||gl==="spore"?'<span title="Gluten">🌾</span>':""}
+    <div class="small">Koop ${mnd(i.buy,"g")}${k?" · "+k.pk+" pak"+(k.pk>1?"ke":""):""}</div>
+    <div class="small">${i.needG>0?"Nodig: "+mnd(i.needG,"g")+" · ":""}In koskas: ${mnd(i.have,"g")}${i.rec.length?" · "+esc(i.rec.join(", ")):""}${i.weer?" · koop weer":""}</div>
+    ${i.opts.length?`<select data-is="${esc(p.id)}" style="min-height:40px;margin-top:4px">${i.opts.map(x=>`<option value="${esc(x.e.storeId)}" ${k&&x.e.storeId===k.e.storeId?"selected":""}>${esc(wNaam(x.e.storeId))} · ${rand(x.cost)}</option>`).join("")}</select>`:'<div class="small">Geen prys nie</div>'}
+    ${i.alt?`<div class="small">Goedkoper: ${esc(i.alt.q.name)} by ${esc(wNaam(i.alt.e.storeId))} (${eenhTxt(i.alt.u)})</div>`:""}
+    ${i.gewig?'<div class="small">Gewig per stuk ontbreek, voorraad is dalk verkeerd.</div>':""}</div>
+    <button class="alt" data-ia="${esc(p.id)}" style="min-height:36px;padding:2px 8px">Teken aankoop</button></div>`;};
+  $("ink").innerHTML=`<div class="card"><h2>Inkopielys</h2>
+  <div class="row"><button class="${KL.mode==="week"?"":"alt"}" data-il="week">Week</button><button class="${KL.mode==="maand"?"":"alt"}" data-il="maand">Maand</button></div>
+  <div class="row" style="margin-top:8px"><button class="alt" data-il="v">‹ Vorige</button><button class="alt" data-il="h">Vandag</button><button class="alt" data-il="n">Volgende ›</button></div>
+  <p style="margin:8px 0 0"><b>${dagTxt(IK.d0)} tot ${dagTxt(IK.d1)}</b></p>
+  <div class="small">${IK.n} beplande maaltyd${IK.n===1?"":"e"} om te kook. Gekookte, oorgeslane en vrieskas-maaltye is uitgelaat.</div>
+  <div class="row" style="margin-top:8px"><button class="${KL.groep==="kat"?"":"alt"}" data-il="kat">Per kategorie</button><button class="${KL.groep==="winkel"?"":"alt"}" data-il="winkel">Per winkel</button></div>
+  <label><input type="checkbox" id="ik-gl" ${opt.gl?"checked":""} style="width:auto;min-height:0"> Versteek items met gluten</label></div>
+  ${IK.prob.length?`<div class="card" style="border-color:var(--org)"><b>Let op</b>${IK.prob.map(t=>`<div class="small">• ${esc(t)}</div>`).join("")}</div>`:""}
+  <div class="card"><h2>Skatting</h2>${Object.keys(tot).sort(A).map(n=>`<div class="item"><div>${esc(n)}</div><div><b>${rand(tot[n])}</b></div></div>`).join("")||'<p class="small">Geen pryse nie.</p>'}
+  <div class="item"><div><b>Totaal</b></div><div><b>${rand(gt)}</b></div></div>${sonder?`<div class="small">${sonder} item${sonder>1?"s":""} sonder prys is nie ingesluit nie.</div>`:""}
+  <p class="small">Gebaseer op jou laaste prys by elke winkel, vir die pakke wat jy moet koop. Dit raak nie jou begroting nie, want die begroting tel wat jy werklik koop.</p></div>
+  ${groepe.length?groepe.map(g=>`<div class="card"><h2>${esc(g.t)}</h2>${g.r.map(rij).join("")}</div>`).join(""):'<div class="card"><p class="small">Niks om te koop nie. Beplan maaltye in die kalender, of stel minimums in die koskas.</p></div>'}
+  ${rye.length?'<button class="alt full" data-il="kopieer">Kopieer lys</button>':""}`;
+}
+function inkBind(){
+  const k=$("ink");
+  k.addEventListener("change",async e=>{
+    const t=e.target,o=inkO();
+    if(t.dataset.ik){o.tick=o.tick||{};if(t.checked)o.tick[t.dataset.ik]=1;else delete o.tick[t.dataset.ik];inkS(o);inkRender();}
+    else if(t.dataset.is){o.store=o.store||{};o.store[t.dataset.is]=t.value;inkS(o);inkRender();}
+    else if(t.id==="ik-gl"){o.opt=o.opt||{};o.opt.gl=t.checked;inkS(o);inkRender();}
+  });
+  k.addEventListener("click",async e=>{
+    const a=e.target.closest("[data-ia]");
+    if(a){nav("skan");wys(await getP(a.dataset.ia),true);return;}
+    const b=e.target.closest("[data-il]");if(!b)return;const v=b.dataset.il;
+    if(v==="kat"||v==="winkel"){KL.groep=v;inkRender();return;}
+    if(v==="kopieer"){
+      const {groepe}=inkGroepe(),tk=inkO().tick||{},sl=IK.d0+"|"+IK.d1+"|";
+      const txt="Inkopielys "+dagTxt(IK.d0)+" tot "+dagTxt(IK.d1)+"\n"+groepe.map(g=>"\n"+g.t+"\n"+g.r.map(({i,k})=>(tk[sl+i.p.id]?"[x] ":"[ ] ")+i.p.name+" - "+mnd(i.buy,"g")+(k?" ("+k.pk+" pak"+(k.pk>1?"ke":"")+", "+wNaam(k.e.storeId)+")":"")).join("\n")).join("\n");
+      try{await navigator.clipboard.writeText(txt);b.textContent="Gekopieer";}catch(x){prompt("Kopieer die lys:",txt);}
+      return;}
+    if(v==="week"||v==="maand"){KL.mode=v;}
+    else if(v==="h")KL.base=vandag();
+    else{const d=dObj(KL.base),r=v==="v"?-1:1;
+      if(KL.mode==="week")KL.base=plusDae(KL.base,7*r);else KL.base=dIso(new Date(d.getFullYear(),d.getMonth()+r,1));}
+    await inkBou();inkRender();
+  });
+}
+
 /* ---------- Produklys en rugsteun ---------- */
 const KATS=["Suiwel","Graan en brood","Vleis en vis","Vrugte en groente","Boontjies","Bakbestandele","Neute","Blikkieskos","Sous en speserye","Drank","Lekkernye","Huishoudelik","Ander"];
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){return null;}};
@@ -1004,12 +1112,13 @@ async function uitvoer(){
 function nav(v){
   if(v==="nuut"){nav("skan");$("v-nuut").classList.remove("hide");vulLyste();$("n-naam").scrollIntoView({behavior:"smooth",block:"start"});return;}
   if(v!=="skan")stop();
-  ["skan","pantry","voorraad","resepte","kalender","nuut"].forEach(x=>$("v-"+x).classList.toggle("hide",x!==v));
+  ["skan","pantry","voorraad","resepte","kalender","inkope","nuut"].forEach(x=>$("v-"+x).classList.toggle("hide",x!==v));
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
   if(v==="pantry")laaiLys();
   if(v==="voorraad")laaiVrd();
   if(v==="resepte")rtInit();
   if(v==="kalender")kalInit();
+  if(v==="inkope")inkInit();
   if(v==="nuut")vulLyste();
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>nav(b.dataset.v));
@@ -1037,7 +1146,7 @@ $("b-ster").onclick=()=>bondel(p=>{p.starred=true;});
 $("b-nster").onclick=()=>bondel(p=>{p.starred=false;});
 $("b-snuis").onclick=()=>{if(sel.size&&confirm("Skuif "+sel.size+" produkte na die snuisterykas?"))bondel(p=>{p.deleted=true;p.deletedAt=new Date().toISOString();});else if(!sel.size)alert("Kies eers produkte.");};
 $("b-ontdoen").onclick=async()=>{if(!undo)return;await bulkPut(undo,"products");undo=null;$("b-ontdoen").classList.add("hide");await laaiLys();};
-$("vq").oninput=renderVrd;rtBind();vrBind();kalBind();
+$("vq").oninput=renderVrd;rtBind();vrBind();kalBind();inkBind();
 const vklik=async e=>{const b=e.target.closest("[data-open]");if(b){nav("skan");wys(await getP(b.dataset.open));}};
 $("vkoop").onclick=vklik;$("vlys").onclick=vklik;
 $("invoer").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)leesRugsteun(f);};
