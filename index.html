@@ -32,13 +32,13 @@ table{width:100%;border-collapse:collapse}td{padding:6px 0;border-bottom:1px sol
 video{width:100%;border-radius:8px;background:#000}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line)}
 nav button{flex:1;border-radius:0;background:transparent;color:var(--ink);border-bottom:3px solid transparent}
-nav button.on{border-bottom-color:var(--main);font-weight:bold}nav button{padding:12px 1px;font-size:.72rem}
+nav button.on{border-bottom-color:var(--main);font-weight:bold}nav{overflow-x:auto}nav button{flex:1 0 auto;padding:12px 10px;font-size:.8rem;white-space:nowrap}
 .item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
 .hide{display:none}
 </style>
 </head>
 <body>
-<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 6: inkopielys</div></header>
+<header><h1>Maaltydbeplanner</h1><div class="small" style="color:inherit;opacity:.8">Fase 8: voorstelle</div></header>
 <main>
 <div id="herinner"></div>
 
@@ -83,6 +83,8 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}nav button{paddin
 <section id="v-resepte" class="hide"><div id="rt"></div></section>
 <section id="v-kalender" class="hide"><div id="kal"></div></section>
 <section id="v-inkope" class="hide"><div id="ink"></div></section>
+<section id="v-begroting" class="hide"><div id="bg"></div></section>
+<section id="v-voorstelle" class="hide"><div id="vs"></div></section>
 <section id="v-nuut" class="hide"><div class="card"><h2>Voeg produk handmatig by</h2>
   <p class="small">Net die naam is nodig. Die res kan jy later aanvul.</p>
   <form id="vorm" onsubmit="return false">
@@ -104,7 +106,7 @@ nav button.on{border-bottom-color:var(--main);font-weight:bold}nav button{paddin
   <button class="alt full" id="btnHandKans" type="button" style="margin-top:8px">Kanselleer</button></form></div></section>
 <datalist id="kat-lys"></datalist><datalist id="grp-lys"></datalist>
 </main>
-<nav><button class="on" data-v="skan">Skandeer</button><button data-v="pantry">Produkte</button><button data-v="voorraad">Koskas</button><button data-v="resepte">Resepte</button><button data-v="kalender">Kalender</button><button data-v="inkope">Inkope</button></nav>
+<nav><button class="on" data-v="skan">Skandeer</button><button data-v="pantry">Produkte</button><button data-v="voorraad">Koskas</button><button data-v="resepte">Resepte</button><button data-v="kalender">Kalender</button><button data-v="inkope">Inkope</button><button data-v="begroting">Begroting</button><button data-v="voorstelle">Voorstelle</button></nav>
 
 <script>
 "use strict";
@@ -116,8 +118,8 @@ const say=t=>{$("boodskap").textContent=t||""};
 /* ---------- Stoor (IndexedDB) ---------- */
 let _db;
 function db(){return _db||(_db=new Promise((ok,fail)=>{
-  const r=indexedDB.open("maaltyd",6);
-  r.onupgradeneeded=()=>{["products","prices","stock","recipes","meals","freezer","people","plan"].forEach(n=>{if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n,{keyPath:"id"});});};
+  const r=indexedDB.open("maaltyd",7);
+  r.onupgradeneeded=()=>{["products","prices","stock","recipes","meals","freezer","people","plan","gewoon","begroting"].forEach(n=>{if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n,{keyPath:"id"});});};
   r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);}));}
 async function tx(mode,fn,store="products"){const d=await db();return new Promise((ok,fail)=>{
   const t=d.transaction(store,mode),s=t.objectStore(store),q=fn(s);
@@ -869,6 +871,7 @@ function kalBind(){
 
 /* ---------- Inkopielys ---------- */
 let KL={mode:"week",base:null,groep:"kat"},IK=null;
+const allGw=()=>tx("readonly",s=>s.getAll(),"gewoon"),putGw=x=>tx("readwrite",s=>s.put(x),"gewoon"),delGw=id=>tx("readwrite",s=>s.delete(id),"gewoon");
 const inkO=()=>{try{return JSON.parse(ls("maaltydInk")||"{}");}catch(e){return{};}};
 const inkS=o=>ls("maaltydInk",JSON.stringify(o));
 function inkReeks(){
@@ -908,7 +911,9 @@ async function inkBou(){
         for(const e of perWinkelStore(RC.PR[q.id]||[])){const u=eenh(e);if(u.kind===kind&&u.cents<best*0.95&&(!alt||u.cents<alt.u.cents))alt={q,e,u};}}}
     items.push({p,needG,have,buy,rec:o?[...o.rec]:[],weer:!!mn&&have-needG<minG-1e-6,opts,alt,gewig});
   }
-  IK={items,prob,n,d0,d1};
+  const gw=(await allGw()).sort((x,y)=>A(x.name,y.name)).map(x=>{const p=x.productId?RC.P[x.productId]:null;
+    const opts=p&&!p.deleted?perWinkelStore(RC.PR[p.id]||[]).map(e=>({e,pk:x.qty,cost:x.qty*e.priceCents,u:eenh(e)})).sort((a,b)=>a.cost-b.cost):[];return{x,p:p&&!p.deleted?p:null,opts};});
+  IK={items,prob,n,d0,d1,gw};
 }
 function inkGroepe(){
   const o=inkO(),opt=o.opt||{},st=o.store||{};
@@ -925,6 +930,16 @@ function inkRender(){
   const o=inkO(),opt=o.opt||{},tick=o.tick||{},st=o.store||{},sl=IK.d0+"|"+IK.d1+"|",{groepe,rye}=inkGroepe();
   const tot={};let sonder=0,gt=0;
   rye.forEach(r=>{if(r.k){const n=wNaam(r.k.e.storeId);tot[n]=(tot[n]||0)+r.k.cost;gt+=r.k.cost;}else sonder++;});
+  const gk=g=>g.opts.find(o=>o.e.storeId===st["G"+g.x.id])||g.opts[0]||null;
+  IK.gw.forEach(g=>{const k=gk(g);if(k){const n=wNaam(k.e.storeId);tot[n]=(tot[n]||0)+k.cost;gt+=k.cost;}else if(g.p)sonder++;});
+  const gwHtml=`<div class="card"><h2>Gewone items</h2>${IK.gw.map(g=>{const k=gk(g),key=sl+"G"+g.x.id;
+    return `<div class="item" style="align-items:flex-start"><input type="checkbox" data-ik="${esc(key)}" ${tick[key]?"checked":""} style="width:28px;flex:0 0 28px;min-height:28px;margin-top:4px">
+    <div style="flex:1;min-width:0;${tick[key]?"opacity:.55;text-decoration:line-through":""}"><b>${esc(g.x.name)}</b> <span class="small">× ${g.x.qty}</span>
+    ${g.opts.length?`<select data-is="G${esc(g.x.id)}" style="min-height:40px;margin-top:4px">${g.opts.map(x=>`<option value="${esc(x.e.storeId)}" ${k&&x.e.storeId===k.e.storeId?"selected":""}>${esc(wNaam(x.e.storeId))} · ${rand(x.cost)}</option>`).join("")}</select>`:`<div class="small">${g.p?"Geen prys nie":"Nie aan 'n produk gekoppel nie"}</div>`}</div>
+    ${g.p?`<button class="alt" data-ia="${esc(g.p.id)}" style="min-height:36px;padding:2px 8px">Teken aankoop</button>`:""}<button class="alt" data-gw="vee" data-id="${esc(g.x.id)}" style="min-height:36px;padding:2px 8px">Vee uit</button></div>`;}).join("")||'<p class="small">Nog geen gewone items nie. Voeg dinge by wat jy gereeld koop, soos brood of toiletpapier.</p>'}
+    <label for="gw-naam">Voeg 'n item by</label><input id="gw-naam" list="gw-lys" placeholder="Produknaam of enige naam" autocomplete="off"><datalist id="gw-lys">${RC.list.map(p=>`<option value="${esc(p.name)}">`).join("")}</datalist>
+    <div class="row" style="margin-top:6px"><input id="gw-qty" inputmode="numeric" value="1"><button data-gw="nuut" style="flex:0 0 auto">Voeg by</button></div>
+    <p class="small">Dié items verskyn op elke lys. Die getal is die aantal pakke, en 'n produk uit jou lys gee 'n prys.</p></div>`;
   const rij=({i,k})=>{const p=i.p,gl=effStatus(p),key=sl+p.id;
     return `<div class="item" style="align-items:flex-start"><input type="checkbox" data-ik="${esc(key)}" ${tick[key]?"checked":""} style="width:28px;flex:0 0 28px;min-height:28px;margin-top:4px">
     <div style="flex:1;min-width:0;${tick[key]?"opacity:.55;text-decoration:line-through":""}"><b>${esc(p.name)}</b> ${gl==="bevat"||gl==="spore"?'<span title="Gluten">🌾</span>':""}
@@ -945,6 +960,7 @@ function inkRender(){
   <div class="card"><h2>Skatting</h2>${Object.keys(tot).sort(A).map(n=>`<div class="item"><div>${esc(n)}</div><div><b>${rand(tot[n])}</b></div></div>`).join("")||'<p class="small">Geen pryse nie.</p>'}
   <div class="item"><div><b>Totaal</b></div><div><b>${rand(gt)}</b></div></div>${sonder?`<div class="small">${sonder} item${sonder>1?"s":""} sonder prys is nie ingesluit nie.</div>`:""}
   <p class="small">Gebaseer op jou laaste prys by elke winkel, vir die pakke wat jy moet koop. Dit raak nie jou begroting nie, want die begroting tel wat jy werklik koop.</p></div>
+  ${gwHtml}
   ${groepe.length?groepe.map(g=>`<div class="card"><h2>${esc(g.t)}</h2>${g.r.map(rij).join("")}</div>`).join(""):'<div class="card"><p class="small">Niks om te koop nie. Beplan maaltye in die kalender, of stel minimums in die koskas.</p></div>'}
   ${rye.length?'<button class="alt full" data-il="kopieer">Kopieer lys</button>':""}`;
 }
@@ -957,13 +973,20 @@ function inkBind(){
     else if(t.id==="ik-gl"){o.opt=o.opt||{};o.opt.gl=t.checked;inkS(o);inkRender();}
   });
   k.addEventListener("click",async e=>{
+    const gwb=e.target.closest("[data-gw]");
+    if(gwb){
+      if(gwb.dataset.gw==="vee"){if(confirm("Vee hierdie item uit?")){await delGw(gwb.dataset.id);await inkBou();inkRender();}return;}
+      const nm=$("gw-naam").value.trim(),q=Math.round(pn($("gw-qty").value)||0);
+      if(!nm||q<1){alert("Tik 'n naam en 'n getal.");return;}
+      const pr=RC.list.find(p=>p.name.toLowerCase()===nm.toLowerCase());
+      await putGw({id:"G"+Date.now()+Math.random().toString(36).slice(2,5),name:pr?pr.name:nm,productId:pr?pr.id:null,qty:q});await inkBou();inkRender();return;}
     const a=e.target.closest("[data-ia]");
     if(a){nav("skan");wys(await getP(a.dataset.ia),true);return;}
     const b=e.target.closest("[data-il]");if(!b)return;const v=b.dataset.il;
     if(v==="kat"||v==="winkel"){KL.groep=v;inkRender();return;}
     if(v==="kopieer"){
       const {groepe}=inkGroepe(),tk=inkO().tick||{},sl=IK.d0+"|"+IK.d1+"|";
-      const txt="Inkopielys "+dagTxt(IK.d0)+" tot "+dagTxt(IK.d1)+"\n"+groepe.map(g=>"\n"+g.t+"\n"+g.r.map(({i,k})=>(tk[sl+i.p.id]?"[x] ":"[ ] ")+i.p.name+" - "+mnd(i.buy,"g")+(k?" ("+k.pk+" pak"+(k.pk>1?"ke":"")+", "+wNaam(k.e.storeId)+")":"")).join("\n")).join("\n");
+      const txt="Inkopielys "+dagTxt(IK.d0)+" tot "+dagTxt(IK.d1)+"\n"+groepe.map(g=>"\n"+g.t+"\n"+g.r.map(({i,k})=>(tk[sl+i.p.id]?"[x] ":"[ ] ")+i.p.name+" - "+mnd(i.buy,"g")+(k?" ("+k.pk+" pak"+(k.pk>1?"ke":"")+", "+wNaam(k.e.storeId)+")":"")).join("\n")).join("\n")+(IK.gw.length?"\n\nGewone items\n"+IK.gw.map(g=>(tk[sl+"G"+g.x.id]?"[x] ":"[ ] ")+g.x.name+" x"+g.x.qty).join("\n"):"");
       try{await navigator.clipboard.writeText(txt);b.textContent="Gekopieer";}catch(x){prompt("Kopieer die lys:",txt);}
       return;}
     if(v==="week"||v==="maand"){KL.mode=v;}
@@ -972,6 +995,165 @@ function inkBind(){
       if(KL.mode==="week")KL.base=plusDae(KL.base,7*r);else KL.base=dIso(new Date(d.getFullYear(),d.getMonth()+r,1));}
     await inkBou();inkRender();
   });
+}
+
+/* ---------- Begroting ---------- */
+const getBu=()=>tx("readonly",s=>s.get("b"),"begroting"),putBu=x=>tx("readwrite",s=>s.put(x),"begroting");
+let BG={mode:"week",base:null},BU={},BD={pr:[]};
+function bgReeks(){
+  const b=dObj(BG.base);
+  if(BG.mode==="dag")return[BG.base,BG.base];
+  if(BG.mode==="week"){const s0=maandag(BG.base);return[s0,plusDae(s0,6)];}
+  if(BG.mode==="maand")return[dIso(new Date(b.getFullYear(),b.getMonth(),1)),dIso(new Date(b.getFullYear(),b.getMonth()+1,0))];
+  return[b.getFullYear()+"-01-01",b.getFullYear()+"-12-31"];
+}
+async function bgInit(){BG.base=BG.base||vandag();await bgLaai();bgRender();}
+async function bgLaai(){await kalLaai();BU=(await getBu())||{};BD={pr:await allPr()};}
+function bgKoste(e){
+  if(e.status==="oorgeslaan")return{c:null,t:"oorgeslaan"};
+  if(e.source==="vrieskas")return{c:0,t:"uit die vrieskas, reeds getel"};
+  const r=K.rs[e.recipeId];
+  if(e.status==="gekook"&&e.mealId&&K.meals[e.mealId]){const m=K.meals[e.mealId];return{c:m.costCents/m.servings*e.servings,t:"vasgelê"};}
+  if(r){const x=rekenResep(r,e.servings/r.servings);return x.onvol?{c:null,t:"koste onvolledig"}:{c:x.c,t:"skatting"};}
+  return{c:null,t:"onbekend"};
+}
+const bgR=c=>c==null?"":rand(c).slice(2);
+function bgRender(){
+  const[d0,d1]=bgReeks(),pl=K.plan.filter(e=>e.date>=d0&&e.date<=d1).sort((a,b)=>(a.date+a.slot).localeCompare(b.date+b.slot));
+  const rows=pl.map(e=>({e,k:bgKoste(e)})),used=new Set(K.plan.map(e=>e.mealId).filter(Boolean));
+  const los=Object.values(K.meals).filter(m=>m.date>=d0&&m.date<=d1&&!used.has(m.id)).sort((a,b)=>a.date.localeCompare(b.date));
+  let beraam=0,onvol=0;
+  rows.forEach(r=>{if(r.k.c==null){if(r.k.t==="koste onvolledig")onvol++;}else beraam+=r.k.c;});los.forEach(m=>beraam+=m.costCents);
+  const bestee=BD.pr.filter(e=>e.bought&&e.date>=d0&&e.date<=d1).reduce((a,e)=>a+e.priceCents*e.qty,0);
+  const teiken=BU[BG.mode]||null,dag=BG.mode==="dag",meet=dag?beraam:bestee,pct=teiken?meet/teiken*100:null;
+  const lbl={dag:"Dag",week:"Week",maand:"Maand",jaar:"Jaar"}[BG.mode],mt=BU.maaltyd||null;
+  const titel=dag?dagTxt(d0):BG.mode==="jaar"?d0.slice(0,4):dagTxt(d0)+" tot "+dagTxt(d1);
+  const lys=[...rows.map(r=>{const c=r.k.c,por=r.e.servings;
+      return `<div class="item"><div style="flex:1"><b>${esc(r.e.name)}</b><div class="small">${r.e.date} · ${(SLOTS.find(x=>x[0]===r.e.slot)||[0,r.e.slot])[1]} · ${por} porsies · ${r.k.t}</div></div>
+      <div style="text-align:right">${c==null?"–":`<b>${rand(c)}</b><div class="small">${rand(c/por)} per porsie</div>`}${mt&&c!=null&&r.e.source!=="vrieskas"?`<span class="badge ${c<=mt?"b-geen":"b-bevat"}" style="font-size:.75rem">${c<=mt?"binne teiken":"bokant teiken"}</span>`:""}</div></div>`;}),
+    ...los.map(m=>`<div class="item"><div style="flex:1"><b>${esc(m.name)}</b><div class="small">${m.date} · ${m.servings} porsies · gekook, nie beplan nie</div></div><div style="text-align:right"><b>${rand(m.costCents)}</b>${mt?`<span class="badge ${m.costCents<=mt?"b-geen":"b-bevat"}" style="font-size:.75rem">${m.costCents<=mt?"binne teiken":"bokant teiken"}</span>`:""}</div></div>`)];
+  const mb=m=>`<button class="${BG.mode===m?"":"alt"}" data-bm="${m}">${{dag:"Dag",week:"Week",maand:"Maand",jaar:"Jaar"}[m]}</button>`;
+  $("bg").innerHTML=`<div class="card"><h2>Begroting</h2><div class="row">${["dag","week","maand","jaar"].map(mb).join("")}</div>
+  <div class="row" style="margin-top:8px"><button class="alt" data-bm="v">‹ Vorige</button><button class="alt" data-bm="h">Vandag</button><button class="alt" data-bm="n">Volgende ›</button></div>
+  <p style="margin:8px 0 0"><b>${titel}</b></p></div>
+  <div class="card"><h2>${dag?"Maaltydkoste vir die dag":"Werklik bestee (aankope)"}</h2>
+  <p style="font-size:1.5rem;margin:0"><b>${rand(meet)}</b>${teiken?` <span class="small">van ${rand(teiken)}</span>`:""}</p>
+  ${teiken?`<div style="height:12px;background:var(--line);border-radius:6px;margin:8px 0"><div style="width:${Math.min(100,pct)}%;height:100%;background:${pct>100?"var(--red)":"var(--main)"};border-radius:6px"></div></div>
+  <p style="margin:0">${teiken-meet>=0?"Nog oor: <b>"+rand(teiken-meet)+"</b>":"<b>"+rand(meet-teiken)+"</b> bokant die teiken"} (${Math.round(pct)}%)</p>`:`<p class="small">Stel 'n ${lbl.toLowerCase()}-teiken hieronder.</p>`}
+  ${dag?"":`<div class="item"><div>Beraamde maaltydkoste (kalender)</div><div><b>${rand(beraam)}</b></div></div>`}
+  ${dag?`<div class="item"><div>Aankope op die dag (inligting)</div><div><b>${rand(bestee)}</b></div></div>`:""}
+  ${onvol?`<p class="small">${onvol} maaltyd${onvol>1?"e":""} se koste is onvolledig en is nie getel nie.</p>`:""}
+  <p class="small">${dag?"Maaltydkoste is die koste wanneer 'n resep gebruik word: vasgelê by die kook, of 'n skatting vir beplande maaltye. Vrieskas-maaltye tel nie weer nie.":"Week, maand en jaar tel wat jy werklik gekoop het (elke prys wat jy ingevoer het saam met die aantal pakke)."}</p></div>
+  ${BG.mode==="jaar"?"":`<div class="card"><h2>Maaltye</h2>${mt?`<p class="small">Teiken per maaltyd: ${rand(mt)}</p>`:""}${lys.join("")||'<p class="small">Geen maaltye in hierdie tydperk nie.</p>'}</div>`}
+  <div class="card"><h2>My teikens</h2><p class="small">Jy stel self die bedrae. Laat 'n veld leeg as jy dit nie wil gebruik nie.</p>
+  ${[["maaltyd","Per maaltyd"],["dag","Per dag"],["week","Per week"],["maand","Per maand"],["jaar","Per jaar"]].map(([k,l])=>`<label for="bu-${k}">${l} (R)</label><input id="bu-${k}" inputmode="decimal" placeholder="bv. 150,00" value="${bgR(BU[k])}">`).join("")}
+  <div class="row" style="margin-top:10px"><button data-bu="stoor">Stoor teikens</button><button class="alt" data-bu="lei">Lei af vanaf maand</button></div>
+  <p class="small">"Lei af" vul die ander velde in uit die maand-teiken (jaar = 12 maande, week en dag verdeel, maaltyd = dag ÷ 3). Dit stoor nie, jy moet nog Stoor tik.</p></div>`;
+}
+function bgBind(){
+  $("bg").addEventListener("click",async e=>{
+    const u=e.target.closest("[data-bu]");
+    if(u){
+      if(u.dataset.bu==="lei"){const m=sentUit($("bu-maand").value);if(!m){alert("Tik eers 'n maand-teiken.");return;}
+        const j=m*12,dg=Math.round(j/365);
+        $("bu-jaar").value=bgR(j);$("bu-week").value=bgR(Math.round(j/52));$("bu-dag").value=bgR(dg);$("bu-maaltyd").value=bgR(Math.round(dg/3));return;}
+      const o={id:"b"};["maaltyd","dag","week","maand","jaar"].forEach(k=>{const t=$("bu-"+k).value.trim();o[k]=t?sentUit(t):null;});
+      if(["maaltyd","dag","week","maand","jaar"].some(k=>$("bu-"+k).value.trim()&&!o[k])){alert("Tik net getalle, bv. 150,00.");return;}
+      await putBu(o);BU=o;bgRender();return;}
+    const b=e.target.closest("[data-bm]");if(!b)return;const v=b.dataset.bm;
+    if(["dag","week","maand","jaar"].includes(v))BG.mode=v;
+    else if(v==="h")BG.base=vandag();
+    else{const r=v==="v"?-1:1,d=dObj(BG.base);
+      if(BG.mode==="dag")BG.base=plusDae(BG.base,r);else if(BG.mode==="week")BG.base=plusDae(BG.base,7*r);
+      else if(BG.mode==="maand")BG.base=dIso(new Date(d.getFullYear(),d.getMonth()+r,1));else BG.base=dIso(new Date(d.getFullYear()+r,0,1));}
+    bgRender();
+  });
+}
+
+/* ---------- Voorstelle ---------- */
+const vsO=()=>{try{return JSON.parse(ls("maaltydVs")||"{}");}catch(e){return{};}};
+const vsIgn=k=>{const o=vsO();return !!(o[k]&&o[k]>vandag());};
+let VS=null;
+async function vsInit(){$("vs").innerHTML='<div class="card"><p class="small">Laai voorstelle…</p></div>';await vsBou();vsRender();}
+async function vsBou(){
+  await kalLaai();
+  const today=vandag(),dAge=t=>(Date.now()-dObj(t))/864e5,herb=[],oud=[],alt=[];
+  for(const p of RC.list){
+    const es=(RC.PR[p.id]||[]).filter(e=>e.bought),ms=RC.ST[p.id]||[];let have=0;
+    ms.forEach(m=>{const w=gpu(p,m.kind);if(w)have+=m.qty*w;});
+    const dates=[...new Set(es.map(e=>e.date))].sort(),reasons=[];
+    if(dates.length>=3){
+      const iv=[];for(let i=1;i<dates.length;i++)iv.push((dObj(dates[i])-dObj(dates[i-1]))/864e5);
+      const avg=iv.reduce((a,b)=>a+b,0)/iv.length,ld=dAge(dates[dates.length-1]);
+      const gs=es.map(e=>{const w=e.packUnit==="stuk"?gpu(p,"stuk"):FAK[e.packUnit];return w?e.qty*(e.multi||1)*e.packSize*w:null;}).filter(x=>x),qty=gs.length?gs.reduce((a,b)=>a+b,0)/gs.length:null;
+      if(avg>=3&&ld>=avg*0.9&&(qty==null||have<=qty*0.35))reasons.push("Jy koop dit gewoonlik elke ~"+Math.round(avg)+" dae. Laaste aankoop: "+Math.floor(ld)+" dae gelede.");
+    }
+    const use=ms.filter(m=>m.type==="gebruik"&&m.date>=plusDae(today,-60));let daily=null;
+    if(use.length>=2){
+      const tot=use.reduce((a,m)=>a+(gpu(p,m.kind)?-m.qty*gpu(p,m.kind):0),0),first=use.reduce((a,m)=>m.date<a?m.date:a,use[0].date);
+      daily=tot/Math.max(14,dAge(first));
+      if(have>0&&daily>0&&have/daily<=7)reasons.push("Jou voorraad hou nog ongeveer "+Math.max(1,Math.round(have/daily))+" dae teen jou gebruik.");
+    }
+    if(reasons.length)herb.push({p,reasons,daily,have});
+    const le=nuutste(RC.PR[p.id]||[])[0];
+    if((have>0||p.minStock)&&le&&dAge(le.date)>30)oud.push({p,le,dae:Math.floor(dAge(le.date))});
+  }
+  for(const p of RC.list){
+    const grp=(p.group||"").trim().toLowerCase();if(!grp)continue;
+    const mine=perWinkelStore(RC.PR[p.id]||[]).map(e=>({e,u:eenh(e)}));
+    if(!mine.length||!(RC.PR[p.id]||[]).some(e=>e.bought&&dAge(e.date)<=90))continue;
+    const kind=mine[0].u.kind,best=Math.min(...mine.filter(x=>x.u.kind===kind).map(x=>x.u.cents));let a=null;
+    for(const q of RC.list){if(q.id===p.id||(q.group||"").trim().toLowerCase()!==grp)continue;
+      for(const e of perWinkelStore(RC.PR[q.id]||[])){const u=eenh(e);if(u.kind===kind&&u.cents<best*0.9&&(!a||u.cents<a.u.cents))a={q,e,u};}}
+    if(a)alt.push({p,a,best,spaar:Math.round((1-a.u.cents/best)*100),kind});
+  }
+  const G={};K.fr.filter(b=>b.qty>0).forEach(b=>(G[b.recipeId]=G[b.recipeId]||[]).push(b));
+  const vr=Object.entries(G).map(([rid,bs])=>{sorteerFr(bs);return{rid,name:bs[0].name,tot:bs.reduce((a,b)=>a+b.qty,0),dae:Math.floor(dAge(bs[0].date))};}).sort((a,b)=>b.dae-a.dae);
+  const gaps=[],rest={};vr.forEach(v=>rest[v.rid]=v.tot);
+  for(let i=0;i<7;i++){const dt=plusDae(today,i);
+    if(K.plan.some(e=>e.date===dt&&e.slot==="aandete"&&e.status!=="oorgeslaan"))continue;
+    const v=vr.find(x=>rest[x.rid]>0);if(v){rest[v.rid]--;gaps.push({dt,v});}}
+  const wg={};
+  K.fr.forEach(b=>(b.log||[]).forEach(l=>{if(l.t==="weggooi"&&l.d>=plusDae(today,-90)){const o=wg[b.recipeId]||(wg[b.recipeId]={name:b.name,q:0,c:0,n:0});o.q+=l.q;o.n++;o.c+=l.c||0;}}));
+  VS={herb,oud:oud.sort((a,b)=>b.dae-a.dae).slice(0,10),alt:alt.sort((a,b)=>b.spaar-a.spaar).slice(0,8),vr,gaps,
+    wgl:Object.entries(wg).filter(([,o])=>o.n>=2||o.q>=3).map(([rid,o])=>({rid,...o}))};
+}
+function vsRender(){
+  const ig=(k)=>`<button class="alt" data-vs="ign" data-k="${esc(k)}" style="min-height:36px;padding:2px 10px">Ignoreer 2 weke</button>`;
+  const b=(a,t,x="")=>`<button ${a==="koop"||a==="plan"||a==="min"?"":'class="alt" '}data-vs="${a}" ${x} style="min-height:36px;padding:2px 10px">${t}</button>`;
+  const herb=VS.herb.filter(x=>!vsIgn("ho:"+x.p.id)),oud=VS.oud.filter(x=>!vsIgn("pr:"+x.p.id)),alt=VS.alt.filter(x=>!vsIgn("alt:"+x.p.id));
+  const gaps=VS.gaps.filter(x=>!vsIgn("gap:"+x.dt+x.v.rid)),wgl=VS.wgl.filter(x=>!vsIgn("wg:"+x.rid));
+  const old=VS.vr.filter(v=>v.dae>90&&ls("vrieskasWaarsku")!=="0"&&!vsIgn("vr:"+v.rid));
+  const sek=(t,l)=>l.length?`<div class="card"><h2>${t}</h2>${l.join("")}</div>`:"";
+  const rij=(inh,knoppe)=>`<div style="border-bottom:1px solid var(--line);padding:8px 0">${inh}<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${knoppe}</div></div>`;
+  const tot=herb.length+oud.length+alt.length+gaps.length+wgl.length+old.length;
+  $("vs").innerHTML=`<div class="card"><h2>Voorstelle</h2><p style="margin:0"><b>${tot}</b> voorstel${tot===1?"":"le"}</p>
+  <p class="small">Dit kom uit jou eie aankope, voorraad, vrieskas en kalender. Dit is hulp en nie reëls nie. Tik Ignoreer as 'n voorstel nie pas nie.</p></div>
+  ${sek("Koop weer",herb.map(x=>rij(`<b>${esc(x.p.name)}</b>${x.have>0?` <span class="small">In koskas: ${mnd(x.have,"g")}</span>`:""}${x.reasons.map(t=>`<div class="small">${esc(t)}</div>`).join("")}`,
+    b("koop","Teken aankoop",`data-id="${esc(x.p.id)}"`)+(!x.p.minStock&&x.daily>0?b("min","Stel minimum ("+mnd(x.daily*7,"g")+")",`data-id="${esc(x.p.id)}"`):"")+ig("ho:"+x.p.id))))}
+  ${sek("Eet uit die vrieskas",[...gaps.map(x=>rij(`<b>${esc(dagTxt(x.dt))}</b>: geen aandete beplan nie.<div class="small">Jy het ${x.v.tot} porsie(s) <b>${esc(x.v.name)}</b> in die vrieskas (oudste ${x.v.dae} dae gevries).</div>`,
+    b("plan","Plan aandete uit vrieskas",`data-d="${x.dt}" data-r="${esc(x.v.rid)}"`)+ig("gap:"+x.dt+x.v.rid))),
+    ...old.map(v=>rij(`<b>${esc(v.name)}</b>: ${v.tot} porsie(s), oudste ${v.dae} dae gevries (meer as 3 maande).`,ig("vr:"+v.rid)))])}
+  ${sek("Pryse wat ou is",oud.map(x=>rij(`<b>${esc(x.p.name)}</b><div class="small">Laaste prys is ${x.dae} dae oud: ${rand(x.le.priceCents)} by ${esc(wNaam(x.le.storeId))}.</div>`,b("koop","Teken aankoop",`data-id="${esc(x.p.id)}"`)+ig("pr:"+x.p.id))))}
+  ${sek("Goedkoper opsies",alt.map(x=>rij(`<b>${esc(x.p.name)}</b><div class="small">Goedkoper: <b>${esc(x.a.q.name)}</b> by ${esc(wNaam(x.a.e.storeId))}, ${eenhTxt(x.a.u)} (±${x.spaar}% minder).</div>`,b("koop","Wys "+x.a.q.name.slice(0,18),`data-id="${esc(x.a.q.id)}"`)+ig("alt:"+x.p.id))))}
+  ${sek("Weggooi",wgl.map(x=>rij(`<b>${esc(x.name)}</b><div class="small">Die laaste 3 maande het jy ${x.q} porsie(s) weggegooi${x.c?" (verlies "+rand(x.c)+")":""}. Probeer kleiner groepe kook of vries.</div>`,ig("wg:"+x.rid))))}
+  ${tot?"":'<div class="card"><p class="small">Geen voorstelle nie. Hulle verskyn soos jy meer aankope, gebruik en maaltye aanteken.</p></div>'}`;
+}
+function vsBind(){
+  $("vs").addEventListener("click",async e=>{
+    const b=e.target.closest("[data-vs]");if(!b)return;const a=b.dataset.vs;
+    if(a==="koop"){nav("skan");wys(await getP(b.dataset.id),true);return;}
+    if(a==="ign"){const o=vsO();o[b.dataset.k]=plusDae(vandag(),14);ls("maaltydVs",JSON.stringify(o));vsRender();return;}
+    if(a==="min"){const p=await getP(b.dataset.id),h=herbDaily(p);if(!h)return;p.minStock=h;await putP(p);await vsBou();vsRender();return;}
+    if(a==="plan"){const r=K.rs[b.dataset.r];if(!r)return;
+      await putPl({id:"E"+Date.now()+Math.random().toString(36).slice(2,5),date:b.dataset.d,slot:"aandete",recipeId:r.id,name:r.name,servings:1,dinerIds:K.people.map(x=>x.id),source:"vrieskas",status:"beplan",mealId:"",note:"",updatedAt:new Date().toISOString()});
+      await vsBou();vsRender();}
+  });
+}
+function herbDaily(p){
+  const x=VS.herb.find(h=>h.p.id===p.id);if(!x||!(x.daily>0))return null;
+  const k=(RC.ST[p.id]||[])[0],kind=k?k.kind:"g",w=gpu(p,kind)||1;
+  return{qty:Math.max(1,Math.ceil(x.daily*7/w)),kind,unit:kind==="stuk"?"stuk":"g"};
 }
 
 /* ---------- Produklys en rugsteun ---------- */
@@ -1070,14 +1252,16 @@ function skoonRug(d){
     log:(Array.isArray(b.log)?b.log:[]).filter(l=>l&&["eet","weggooi","opdateer","voeg"].includes(l.t)&&Number.isFinite(l.q)&&/^\d{4}-\d\d-\d\d$/.test(l.d)).map(l=>({t:l.t,q:l.q,d:l.d,c:Number.isFinite(l.c)?l.c:null}))}));
   d.people=d.people.filter(x=>x&&/^[\w-]+$/.test(x.id)&&typeof x.name==="string").map(x=>({id:x.id,name:x.name,avoidsGluten:!!x.avoidsGluten}));
   d.plan=d.plan.filter(x=>x&&/^[\w-]+$/.test(x.id)&&/^\d{4}-\d\d-\d\d$/.test(x.date)&&["ontbyt","middagete","aandete","versnapering"].includes(x.slot)&&typeof x.recipeId==="string"&&Number.isFinite(x.servings)).map(x=>({id:x.id,date:x.date,slot:x.slot,recipeId:x.recipeId,name:String(x.name||""),servings:x.servings,dinerIds:(Array.isArray(x.dinerIds)?x.dinerIds:[]).map(String),source:x.source==="vrieskas"?"vrieskas":"kook",status:["beplan","gekook","oorgeslaan"].includes(x.status)?x.status:"beplan",mealId:String(x.mealId||""),note:String(x.note||""),updatedAt:String(x.updatedAt||"")}));
+  d.gewoon=d.gewoon.filter(x=>x&&/^[\w-]+$/.test(x.id)&&typeof x.name==="string").map(x=>({id:x.id,name:x.name,productId:x.productId?String(x.productId):null,qty:Math.max(1,Math.round(+x.qty||1))}));
+  {const bn=x=>Number.isFinite(x)&&x>0?Math.round(x):null,b=d.budget;d.budget=b&&typeof b==="object"?{id:"b",maaltyd:bn(b.maaltyd),dag:bn(b.dag),week:bn(b.week),maand:bn(b.maand),jaar:bn(b.jaar)}:null;}
 }
 async function leesRugsteun(f){
   try{
     const d=JSON.parse(await f.text());
     if(!d||!Array.isArray(d.products)||typeof d.schemaVersion!=="number")throw new Error("Dit is nie 'n rugsteun van hierdie program nie.");
-    if(d.schemaVersion>6)throw new Error("Hierdie rugsteun kom van 'n nuwer weergawe van die program.");
+    if(d.schemaVersion>7)throw new Error("Hierdie rugsteun kom van 'n nuwer weergawe van die program.");
     if(d.products.some(p=>!p||typeof p.id!=="string"||typeof p.name!=="string"))throw new Error("Die lêer is beskadig.");
-    d.prices=Array.isArray(d.prices)?d.prices:[];d.stock=Array.isArray(d.stock)?d.stock:[];d.recipes=Array.isArray(d.recipes)?d.recipes:[];d.meals=Array.isArray(d.meals)?d.meals:[];d.freezer=Array.isArray(d.freezer)?d.freezer:[];d.people=Array.isArray(d.people)?d.people:[];d.plan=Array.isArray(d.plan)?d.plan:[];skoonRug(d);
+    d.prices=Array.isArray(d.prices)?d.prices:[];d.stock=Array.isArray(d.stock)?d.stock:[];d.recipes=Array.isArray(d.recipes)?d.recipes:[];d.meals=Array.isArray(d.meals)?d.meals:[];d.freezer=Array.isArray(d.freezer)?d.freezer:[];d.people=Array.isArray(d.people)?d.people:[];d.plan=Array.isArray(d.plan)?d.plan:[];d.gewoon=Array.isArray(d.gewoon)?d.gewoon:[];skoonRug(d);
     $("inv").innerHTML=`<p class="small">${d.products.length} produkte en ${d.prices.length} pryse, gemaak op ${esc((d.exportedAt||"onbekend").slice(0,10))}.</p>
       <div class="row"><button id="inv-saam">Voeg saam</button><button class="alt" id="inv-vervang">Vervang alles</button></div>
       <p class="small">Voeg saam: nuwe items kom by, en by dieselfde item wen die nuutste wysiging. Vervang alles: jou huidige data word eers as rugsteun afgelaai en dan uitgevee.</p>`;
@@ -1092,17 +1276,18 @@ async function leesRugsteun(f){
       const bf=new Map((await allFr()).map(x=>[x.id,x]));await bulkPut(d.freezer.filter(x=>{const o=bf.get(x.id);return !o||(x.updatedAt||"")>(o.updatedAt||"");}),"freezer");
       const bpe=new Set((await allPe()).map(x=>x.id)),bpl=new Map((await allPl()).map(x=>[x.id,x]));
       await bulkPut(d.people.filter(x=>!bpe.has(x.id)),"people");await bulkPut(d.plan.filter(x=>{const o=bpl.get(x.id);return !o||(x.updatedAt||"")>(o.updatedAt||"");}),"plan");
+      await bulkPut(d.gewoon.filter(x=>true),"gewoon");if(d.budget&&!(await getBu()))await putBu(d.budget);
       $("inv").innerHTML=`<p class="small"><b>Klaar.</b> ${np.length} produkte en ${nr.length} pryse bygevoeg of opgedateer.</p>`;laaiLys();laaiHerinner();};
     $("inv-vervang").onclick=async()=>{
       if(!confirm("Alles op hierdie foon word vervang. Jou huidige data word eers as rugsteun afgelaai. Gaan voort?"))return;
-      await uitvoer();await tx("readwrite",s=>s.clear());await tx("readwrite",s=>s.clear(),"prices");await tx("readwrite",s=>s.clear(),"stock");await tx("readwrite",s=>s.clear(),"recipes");await tx("readwrite",s=>s.clear(),"meals");await tx("readwrite",s=>s.clear(),"freezer");await tx("readwrite",s=>s.clear(),"people");await tx("readwrite",s=>s.clear(),"plan");
-      await bulkPut(d.products,"products");await bulkPut(d.prices,"prices");await bulkPut(d.stock,"stock");await bulkPut(d.recipes,"recipes");await bulkPut(d.meals,"meals");await bulkPut(d.freezer,"freezer");await bulkPut(d.people,"people");await bulkPut(d.plan,"plan");
+      await uitvoer();await tx("readwrite",s=>s.clear());await tx("readwrite",s=>s.clear(),"prices");await tx("readwrite",s=>s.clear(),"stock");await tx("readwrite",s=>s.clear(),"recipes");await tx("readwrite",s=>s.clear(),"meals");await tx("readwrite",s=>s.clear(),"freezer");await tx("readwrite",s=>s.clear(),"people");await tx("readwrite",s=>s.clear(),"plan");await tx("readwrite",s=>s.clear(),"gewoon");await tx("readwrite",s=>s.clear(),"begroting");
+      await bulkPut(d.products,"products");await bulkPut(d.prices,"prices");await bulkPut(d.stock,"stock");await bulkPut(d.recipes,"recipes");await bulkPut(d.meals,"meals");await bulkPut(d.freezer,"freezer");await bulkPut(d.people,"people");await bulkPut(d.plan,"plan");await bulkPut(d.gewoon,"gewoon");if(d.budget)await putBu(d.budget);
       $("inv").innerHTML=`<p class="small"><b>Klaar.</b> ${d.products.length} produkte en ${d.prices.length} pryse ingelees.</p>`;laaiLys();laaiHerinner();};
   }catch(err){$("inv").innerHTML='<p class="small"><b>Kon nie invoer nie:</b> '+esc(err.message)+"</p>";}
 }
 
 async function uitvoer(){
-  const data={schemaVersion:6,exportedAt:new Date().toISOString(),products:await allP(),prices:await allPr(),stock:await allSt(),recipes:await allRe(),meals:await allMe(),freezer:await allFr(),people:await allPe(),plan:await allPl()};
+  const data={schemaVersion:7,exportedAt:new Date().toISOString(),products:await allP(),prices:await allPr(),stock:await allSt(),recipes:await allRe(),meals:await allMe(),freezer:await allFr(),people:await allPe(),plan:await allPl(),gewoon:await allGw(),budget:await getBu()};
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:"application/json"}));
   a.download="maaltyd-rugsteun-"+new Date().toISOString().slice(0,10)+".json";a.click();ls("laasteRugsteun",vandag());laaiHerinner();
@@ -1112,13 +1297,15 @@ async function uitvoer(){
 function nav(v){
   if(v==="nuut"){nav("skan");$("v-nuut").classList.remove("hide");vulLyste();$("n-naam").scrollIntoView({behavior:"smooth",block:"start"});return;}
   if(v!=="skan")stop();
-  ["skan","pantry","voorraad","resepte","kalender","inkope","nuut"].forEach(x=>$("v-"+x).classList.toggle("hide",x!==v));
+  ["skan","pantry","voorraad","resepte","kalender","inkope","begroting","voorstelle","nuut"].forEach(x=>$("v-"+x).classList.toggle("hide",x!==v));
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
   if(v==="pantry")laaiLys();
   if(v==="voorraad")laaiVrd();
   if(v==="resepte")rtInit();
   if(v==="kalender")kalInit();
   if(v==="inkope")inkInit();
+  if(v==="begroting")bgInit();
+  if(v==="voorstelle")vsInit();
   if(v==="nuut")vulLyste();
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>nav(b.dataset.v));
@@ -1146,7 +1333,7 @@ $("b-ster").onclick=()=>bondel(p=>{p.starred=true;});
 $("b-nster").onclick=()=>bondel(p=>{p.starred=false;});
 $("b-snuis").onclick=()=>{if(sel.size&&confirm("Skuif "+sel.size+" produkte na die snuisterykas?"))bondel(p=>{p.deleted=true;p.deletedAt=new Date().toISOString();});else if(!sel.size)alert("Kies eers produkte.");};
 $("b-ontdoen").onclick=async()=>{if(!undo)return;await bulkPut(undo,"products");undo=null;$("b-ontdoen").classList.add("hide");await laaiLys();};
-$("vq").oninput=renderVrd;rtBind();vrBind();kalBind();inkBind();
+$("vq").oninput=renderVrd;rtBind();vrBind();kalBind();inkBind();bgBind();vsBind();
 const vklik=async e=>{const b=e.target.closest("[data-open]");if(b){nav("skan");wys(await getP(b.dataset.open));}};
 $("vkoop").onclick=vklik;$("vlys").onclick=vklik;
 $("invoer").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)leesRugsteun(f);};
